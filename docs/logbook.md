@@ -551,3 +551,40 @@ Garantizar y verificar automáticamente en simulación que los errores de 1 bit 
 - **Icarus Verilog (`make sim SIM_FAST=1`, `-g2001`):** PASS completo (`98.92 ms` simulados): `SBE` sin parada (`LEDs 0x0003 -> 0x0005`), `[HPicoRV32 FATAL] CAUSE=00000007 EPC=00000330`, `CAUSE=00000006 EPC=00000000`, `[HPicoRV32 TRAP] CAUSE=00000005 EPC=000002CC` (sin duplicado), Harvard `W^X`, `ILLINSN`, `MISALIGN` y `CAUSE=00000008 EPC=000001B4`.
 - **Verilator (`make sim SIM=verilator SIM_FAST=1`, v5.036):** PASS completo idéntico al ciclo (`98.92 ms`).
 - **Pendiente:** síntesis/implementación *post-route* (Vivado / openXC7) y prueba en placa Nexys A7-100T.
+
+---
+
+## [2026-11-26] — Campaña externa de inyección de fallos SEU en Questa 2025.2 (metodología Travessini/HARV, rama `feature/fi-questa`)
+
+### Objetivo
+Replicar sobre el RTL limpio (sin *hooks* de inyección ni modificaciones en `rtl/`) la metodología científica de inyección externa basada en simulación de **Travessini et al. (2018)** y **HARV (Santos et al., 2021)** mediante scripts TCL `force -deposit` en **Questa Altera Starter FPGA Edition 2025.2**, ejecutando la matriz de ablación completa `2 × 2` (`ENABLE_TMR ∈ {0,1} × ENABLE_REG_ECC ∈ {0,1}`) bajo `1-SEU` y `10-SEU` espaciados (`N = 1,000` corridas por escenario, **`8,000` simulaciones totales**).
+
+### Infraestructura implementada (`rtl/` 100 % intacto)
+- **Benchmark [`sw/apps/vec_sum/main.c`](../sw/apps/vec_sum/main.c):** algoritmo *Sum of vectors* (`300` elementos `uint32_t`, `3 × 300 × 4 B = 3,600 B` en `.bss`/DMEM, `668 B` de código RV32I sin `MUL`, acceso `volatile`). Emite una firma determinista por UART (`RES=F0D67979\r\n`, sin telemetría en la línea funcional; `UART_DIV=14` → `16` ciclos/bit bajo `SIM_FAST=1`), marca fin de *warm-up* (`LEDs=0x0001`, ciclo `20,912`) y fin normal (`LEDs=0x7FFF`, ciclo `73,649`), delegando excepciones en el `.weak trap_handler` de `crt0.S`.
+- **Banco de pruebas pasivo [`tb/tb_fi_soc.v`](../tb/tb_fi_soc.v):** instancia parametrizable de `soc`, receptor UART síncrono en el centro exacto de cada bit (`uart_bytes[511:0]` + `uart_len`), señales `done_flag`/`trap_flag`/`cycle_cnt` y VCD condicional (`+DUMP_VCD=1`, `+STANDALONE=1`).
+- **Catálogo plano de bits reales [`scripts/fi/gen_targets.py`](../scripts/fi/gen_targets.py):** muestreo uniforme a nivel de bit sobre el silicio real del SoC (`2,172` bits en `(0,0)`, `2,394` en `(1,0)`, `2,453` en `(0,1)` y `2,675` en `(1,1)` = `1,466` FFs + `1,209` bits en `cpuregs[1..31]`), excluyendo `726` bits fantasma/debug de `picorv32.v`, réplicas `_r1`/`_r2` si `ENABLE_TMR=0`, `68` bits de escritura podados en `imem` (`READ_ONLY=1`), `cpuregs[0]` (`x0`) y las matrices `u_bram.mem` (`IMEM`/`DMEM`). Etiqueta los `128`–`256` bits de contadores TMR/ECC para reporting con/sin telemetría.
+- **Motor TCL, orquestador paralelo y analizador ([`run_questa_fi.tcl`](../scripts/fi/run_questa_fi.tcl), [`launch_questa.py`](../scripts/fi/launch_questa.py), [`analyze_fi.py`](../scripts/fi/analyze_fi.py)):** autoverificación del `100 %` de rutas con `examine`, Etapa 0 (*Golden*), inyección `force -deposit` a `+3 ns` tras `posedge clk` en ventana post-*warm-up* (`[20,913..73,648]`, timeout `3× = 220,947` ciclos), lotes de `<=25` corridas en paralelo (evita `EMFILE` en `restart -f` de Questa), clasificación en las **5 categorías de Travessini** (`No_Effect`, `Latent`, `Wrong_Result`, `Timed_Out`, `Exception`), separación `ArchErr(32b)` vs. `PhysErr(39b)` por distancia de Hamming `1` y *profiling* por registro individual.
+- **Notas actualizadas:** [`docs/harv_notes.md`](harv_notes.md) (Sección 3 ampliada con el análisis directo de Santos et al. 2021 y Travessini et al. 2018 `[29]`, incluyendo exclusión de SET `< 125 MHz`).
+
+### Resultados de la matriz de ablación (`Questa 2025.2`, `N = 1,000` por escenario)
+
+| Escenario | Config. `(TMR, ECC)` | `No_Effect` | `Latent` | **`Match`** *(sin telem.)* | `Wrong` (SDC) | `Timeout` (Hang) | `Exception` (Trap) | **Dañinos** | `ArchErr` (32b) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`1-SEU`** | **`(0,0)` Base** | `54.4%` | `31.9%` | **`86.3%`** *(85.4%)* | `6.0%` | `6.1%` | `1.6%` | **`13.7%`** | `44.9%` |
+| **`1-SEU`** | **`(1,0)` Solo TMR** | `58.3%` | `30.4%` | **`88.7%`** *(87.7%)* | `4.3%` | `6.0%` | `1.0%` | **`11.3%`** | `40.7%` |
+| **`1-SEU`** | **`(0,1)` Solo ECC** | `94.0%` | `0.0%` | **`94.0%`** *(93.4%)* | `1.2%` | `3.8%` | `1.0%` | **`6.0%`** | `5.5%` |
+| **`1-SEU`** | **`(1,1)` Completo** | **`95.7%`** | **`0.0%`** | **`95.7%`** *(95.2%)* | **`1.7%`** | **`1.8%`** | **`0.8%`** | **`4.3%`** | **`3.5%`** |
+| **`10-SEU`** | **`(0,0)` Base** | `0.3%` | `24.9%` | **`25.2%`** | `17.4%` | `45.5%` | `11.9%` | **`74.8%`** | `99.7%` |
+| **`10-SEU`** | **`(1,0)` Solo TMR** | `0.8%` | `36.3%` | **`37.1%`** | `20.3%` | `34.0%` | `8.6%` | **`62.9%`** | `99.2%` |
+| **`10-SEU`** | **`(0,1)` ECC** | `45.3%` | `11.3%` | **`56.6%`** | `10.2%` | `23.8%` | `9.4%` | **`43.4%`** | `52.0%` |
+| **`10-SEU`** | **`(1,1)` Completo** | **`54.8%`** | **`10.6%`** | **`65.4%`** | **`11.5%`** | **`15.5%`** | **`7.6%`** | **`34.6%`** | **`41.6%`** |
+
+*(Incidencia metodológica: `1` de las `8,000` corridas —lote `021` de `(0,1)` `10-SEU`, sin TMR— generó un lazo combinacional de retardo cero en simulación y se re-ejecutó dicho lote con semilla `9921000` para completar `N = 1,000`).*
+
+### Hallazgos clave y verificación
+- **Eficacia `100.0 %` en bloques protegidos (`(1,1)` `1-SEU`):** `cpuregs` (`442/442`), `tmr_pc` (`76/76`) y `tmr_ctrl` (`21/21`) obtuvieron **`539/539` `No_Effect`** (`0` errores dañinos ni latentes). Globalmente, `(1,1)` reduce los fallos dañinos en **`3.19×`** (`13.7 % → 4.3 %`, **`2.59×`** en tasa física FIT corrigiendo por el `+23.2 %` de bits) y `ArchErr(32b)` en **`12.83×`** (`44.9 % → 3.5 %`). En `10-SEU`, `Match` sube **`2.60×`** (`25.2 % → 65.4 %`) y `No_Effect` pasa de `0.3 %` a `54.8 %` (`97.3 %` con corrección activa TMR/ECC).
+- **Profiling residual (`(1,1)` `1-SEU`, `43` fallos residuales, 100 % en bloques sin proteger):**
+  - **`uart.cfg_divider`** concentra **`15/43` (`34.9 %`)** de los fallos residuales (`15/15 = 100 %` de fallo al impacto; `64/66 = 97.0 %` en las 4 campañas `1-SEU` combinadas). Proteger solo este registro elevaría `Match` a ~`97.2 %`.
+  - **`cpu_datapath`** aporta **`13/43` (`30.2 %`)**, liderado por `decoded_imm` (`6`), `reg_op2` (`2`) y `reg_op1` (`2`); **`imem_ctrl`/`dmem_ctrl`/`soc_bus`** aportan `7/43` (`6` son falsos positivos seguros de *trap* sin SDC); y **`cpu_mem_if`/`cpu_decoder`/`cpu_trap`** aportan `8/43`.
+- **Verificación ejecutada:** `make sw APP=vec_sum SIM_FAST=1`, `make lint` (Verilator `5.054`, `0` errores), `make sim TB=tb/tb_fi_soc.v SIM=iverilog SIM_ARGS="+STANDALONE=1"` y campañas oficiales en Questa `2025.2` (`8,000` corridas).
+- **Pendiente:** síntesis/placa tras `uart_fatal_tx` y eventual fusión de `feature/fi-questa` a `main` cuando el usuario lo indique.
