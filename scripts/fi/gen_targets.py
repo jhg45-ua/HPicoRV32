@@ -60,8 +60,9 @@ CPU_DECODER_1BIT = [
 # Bloques del SoC fuera de la CPU (excluidas matrices físicas imem/dmem u_bram.mem)
 SOC_BUS_REGS = [
     ("reset_cnt", 6), ("leds", 15), ("mmio_rdata", 32),
-    ("bus_ready_r", 1), ("harv_fault_r", 1), ("ecc_fault_r", 1), ("trap_uart_logged_r", 1),
+    ("bus_ready_r", 1), ("harv_fault_r", 1), ("trap_uart_logged_r", 1),
 ]
+SOC_ECC_BUS_REGS = [("ecc_fault_r", 1)]
 SOC_TELEM_REGS = [
     ("count_ecc_imem_sbu", 32), ("count_ecc_imem_dbu", 32),
     ("count_ecc_dmem_sbu", 32), ("count_ecc_dmem_dbu", 32),
@@ -73,6 +74,8 @@ BRAM_IMEM_CTRL_REGS = [
 BRAM_DMEM_CTRL_REGS = BRAM_IMEM_CTRL_REGS + [
     ("wstrb_q", 4), ("wdata_q", 32), ("rmw_base_q", 32),
 ]
+# Sin ECC solo sobreviven state[0] (ST_IDLE/ST_READ), rdata_o y ready_o
+BRAM_NO_ECC_CTRL_REGS = [("rdata_o", 32), ("ready_o", 1)]
 UART_REGS = [
     ("cfg_divider", 32), ("send_pattern", 10), ("send_bitcnt", 4),
     ("send_divcnt", 32), ("send_dummy", 1),
@@ -124,9 +127,16 @@ def build_targets(tmr: int, ecc: int, root: str = "/tb_fi_soc/uut"):
 
     # 5. SoC, controladores bram_ecc, UART y uart_fatal_tx
     expand_regs(rows, root, "soc", SOC_BUS_REGS, "soc_bus")
-    expand_regs(rows, root, "soc", SOC_TELEM_REGS, "soc_telem", 1)
-    expand_regs(rows, f"{root}/imem", "imem", BRAM_IMEM_CTRL_REGS, "imem_ctrl")
-    expand_regs(rows, f"{root}/dmem", "dmem", BRAM_DMEM_CTRL_REGS, "dmem_ctrl")
+    if ecc:
+        expand_regs(rows, root, "soc", SOC_ECC_BUS_REGS, "soc_bus")
+        expand_regs(rows, root, "soc", SOC_TELEM_REGS, "soc_telem", 1)
+        expand_regs(rows, f"{root}/imem", "imem", BRAM_IMEM_CTRL_REGS, "imem_ctrl")
+        expand_regs(rows, f"{root}/dmem", "dmem", BRAM_DMEM_CTRL_REGS, "dmem_ctrl")
+    else:
+        rows.append((f"{root}/imem/state[0]", "imem.state", 0, "imem_ctrl", 0))
+        expand_regs(rows, f"{root}/imem", "imem", BRAM_NO_ECC_CTRL_REGS, "imem_ctrl")
+        rows.append((f"{root}/dmem/state[0]", "dmem.state", 0, "dmem_ctrl", 0))
+        expand_regs(rows, f"{root}/dmem", "dmem", BRAM_NO_ECC_CTRL_REGS, "dmem_ctrl")
     expand_regs(rows, f"{root}/uart", "uart", UART_REGS, "uart")
     expand_regs(rows, f"{root}/u_fatal_tx", "u_fatal_tx", FATAL_TX_REGS, "uart_fatal_tx")
     return rows

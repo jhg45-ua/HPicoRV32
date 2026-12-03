@@ -11,6 +11,7 @@
 module tb_fi_soc #(
     parameter [0:0] ENABLE_TMR = 1'b1,
     parameter [0:0] ENABLE_REG_ECC = 1'b1,
+    parameter [0:0] ENABLE_MEM_ECC = ENABLE_REG_ECC,
     parameter FIRMWARE_FILE = "build/firmware.hex",
     parameter integer UART_BIT_CYCLES = 16  // SIM_FAST: UART_DIV(14) + 2 = 16
 );
@@ -27,6 +28,7 @@ module tb_fi_soc #(
   soc #(
       .ENABLE_TMR    (ENABLE_TMR),
       .ENABLE_REG_ECC(ENABLE_REG_ECC),
+      .ENABLE_MEM_ECC(ENABLE_MEM_ECC),
       .FIRMWARE_FILE (FIRMWARE_FILE)
   ) uut (
       .clk   (clk),
@@ -171,7 +173,8 @@ module tb_fi_soc #(
       while (!done_flag && !trap_flag && (cycle_cnt < 32'd200000)) begin
         @(posedge clk);
       end
-      $display("=== GOLDEN STANDALONE (TMR=%0d, ECC=%0d) ===", ENABLE_TMR, ENABLE_REG_ECC);
+      $display("=== GOLDEN STANDALONE (TMR=%0d, REG_ECC=%0d, MEM_ECC=%0d) ===", ENABLE_TMR,
+               ENABLE_REG_ECC, ENABLE_MEM_ECC);
       $display("  done=%0d trap=%0d warmup_cycle=%0d total_cycles=%0d", done_flag, trap_flag,
                warmup_cycle, cycle_cnt);
       $display("  final_pc=0x%08h uart_len=%0d", uut.cpu.reg_pc, uart_len);
