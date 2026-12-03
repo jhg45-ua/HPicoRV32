@@ -99,27 +99,6 @@ proc goto_cycle {target_cycle} {
     }
 }
 
-# Distancia de Hamming entre dos strings hex (soporta 32b y 39b)
-set POPCOUNT {0 1 1 2 1 2 2 3 1 2 2 3 2 3 3 4}
-proc hex_hamming {h1 h2} {
-    global POPCOUNT
-    set s1 [string tolower $h1]
-    set s2 [string tolower $h2]
-    set len [string length $s1]
-    set d 0
-    for {set i 0} {$i < $len} {incr i} {
-        set c1 [string index $s1 $i]
-        set c2 [string index $s2 $i]
-        if {$c1 ne $c2} {
-            if {![string is xdigit $c1] || ![string is xdigit $c2]} { return 99 }
-            scan $c1 %x v1
-            scan $c2 %x v2
-            incr d [lindex $POPCOUNT [expr {$v1 ^ $v2}]]
-        }
-    }
-    return $d
-}
-
 # Helper: captura estado de arquitectura (PC + registros) para comparacion
 proc capture_arch_state {} {
     set pc [get_value -radix hex /tb_fi_soc/uut/cpu/reg_pc]
@@ -182,8 +161,7 @@ puts "  CSV:       $out_csv"
 
 # 4. Abrir CSV y contadores de resumen
 set csv_fp [open $out_csv w]
-puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_logic_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms"
-
+puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms"
 array set cnt {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
 array set det_cnt {}
 foreach b {CPU_SOC IMEM DMEM} {
@@ -300,14 +278,11 @@ for {set r 0} {$r < $num_runs} {incr r} {
     set f_arch   [capture_arch_state]
     set pc_match [expr {[lindex $f_arch 0] eq $g_pc ? 1 : 0}]
     set f_regs   [lindex $f_arch 1]
-    set regs_logic_match 1
+     set regs_phys_match 1
     for {set i 0} {$i < 31} {incr i} {
-        set gv [lindex $g_regs $i]
-        set fv [lindex $f_regs $i]
-        if {$fv ne $gv} {
-            if {$cfg_ecc == 0 || [hex_hamming $fv $gv] != 1} {
-                set regs_logic_match 0
-            }
+        if {[lindex $f_regs $i] ne [lindex $g_regs $i]} {
+            set regs_phys_match 0
+            break
         }
     }
 
@@ -333,7 +308,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
         set outcome "Timed_Out"
     } elseif {$uart_match == 0} {
         set outcome "Wrong_Result"
-    } elseif {$regs_logic_match == 1 && $pc_match == 1 && $mem_clean == 1} {
+    } elseif {$regs_phys_match == 1 && $pc_match == 1 && $mem_clean == 1} {
         set outcome "No_Effect"
     } else {
         set outcome "Latent"
@@ -352,7 +327,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
 
     puts $csv_fp [join [list \
         $run_id $cfg_tmr $cfg_ecc $base_seed $block $domain $tlabel $bit $inj_cycle \
-        $outcome $uart_match $regs_logic_match $pc_match $f_cause $scrubbed $det_src \
+        $outcome $uart_match $regs_phys_match $pc_match $f_cause $scrubbed $det_src \
         $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms] ","]
     flush $csv_fp
 
