@@ -1,0 +1,159 @@
+"""Lanzador parametrizable de la matriz de ablación 1-SEU en Vivado XSim (HPicoRV32).
+
+Uso:
+  python3 scripts/fi/xsim/run_campaing.py --runs 100 --seed 42
+  python3 scripts/fi/xsim/run_campaing.py --runs 5 --configs 0,0 1,1
+"""
+
+import argparse
+import csv
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+XSIM_DIR = REPO_ROOT / "build" / "xsim"
+TCL_SCRIPT = REPO_ROOT / "scripts" / "fi" / "xsim" / "run_xsim_fi.tcl"
+CATEGORIES = ("No_Effect", "Latent", "Wrong_Result", "Timed_Out", "Exception")
+
+def run_cmd(cmd, cwd=REPO_ROOT):
+    print("+", " ".join(str(c) for c in cmd), flush=True)
+    subprocess.run([str(c) for c in cmd], cwd=cwd, check=True)
+
+def run_xsim(snap: str, env: dict, log_path: Path):
+    """Lanza xsim pasando source -notrace por stdin y guarda copia del log en vivo."""
+    with log_path.open("w", encoding="utf-8") as log_fp:
+        proc = subprocess.Popen(
+            ["xsim", snap],
+            cwd=XSIM_DIR,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        proc.stdin.write(f"source -notrace {TCL_SCRIPT}\n")
+        proc.stdin.close()
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            log_fp.write(line)
+        rc = proc.wait()
+    if rc != 0:
+        raise SystemExit(f"ERROR: xsim ({snap}) terminó con código {rc}")
+
+def parse_configs(raw_configs):
+    pairs = []
+    for item in raw_configs:
+        parts = item.split(",")
+        if len(parts) != 2 or parts[0] not in ("0", "1") or parts[1] not in ("0", "1"):
+            raise SystemExit(f"ERROR: configuración inválida '{item}' (usa formato 0,0 / 1,1)")
+        pairs.append((int(parts[0]), int(parts[1])))
+    return pairs
+
+def print_summary(results):
+    print("\n" + "=" * 92)
+    print("TABLA COMPARATIVA DE ABLACIÓN (Travessini — 1-SEU XSim)")
+    print("=" * 92)
+    hdr = f"{'Config':<11} {'N':>4} {'No_Effect':>10} {'Latent':>10} {'Wrong_Res':>10} {'Timed_Out':>10} {'Exception':>10} {'Det(cyc)':>10} {'Wall(ms)':>9}"
+    print(hdr)
+    print("-" * 92)
+    for tmr, ecc, csv_path in results:
+        counts = {c: 0 for c in CATEGORIES}
+        det_vals, wall_vals = [], []
+        with csv_path.open("r", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        n = len(rows)
+        for r in rows:
+            counts[r["outcome"]] = counts.get(r["outcome"], 0) + 1
+            d = int(r["detect_latency"])
+            if d >= 0:
+                det_vals.append(d)
+            wall_vals.append(int(r["wall_ms"]))
+        det_str = f"{sum(det_vals)/len(det_vals):.1f}" if det_vals else "-"
+        wall_str = f"{sum(wall_vals)/len(wall_vals):.0f}" if wall_vals else "-"
+        pct = lambda c: f"{counts[c]:2d}({100*counts[c]/n:4.1f}%)" if n else "-"
+        print(
+            f"TMR={tmr} ECC={ecc} {n:>4d} "
+            f"{pct('No_Effect'):>10} {pct('Latent'):>10} {pct('Wrong_Result'):>10} "
+            f"{pct('Timed_Out'):>10} {pct('Exception'):>10} {det_str:>10} {wall_str:>9}"
+        )
+    print("=" * 92)
+
+def main():
+    # Argumentos de línea de comandos
+    ap = argparse.ArgumentParser(description="Matriz de ablación 1-SEU en Vivado XSim")
+    ap.add_argument("-n", "--runs", type=int, default=100, help="Corridas por configuración (def: 100)")
+    ap.add_argument("-s", "--seed", type=int, default=42, help="Semilla aleatoria reproducible (def: 42)")
+    ap.add_argument("-a", "--app", default="vec_sum", help="Aplicación en sw/apps/ (def: vec_sum)")
+    ap.add_argument("--sim-fast", type=int, choices=(0, 1), default=1, help="SIM_FAST=1|0 (def: 1)")
+    ap.add_argument("-c", "--configs", nargs="+", default=["0,0", "1,0", "0,1", "1,1"],
+                    help="Pares TMR,ECC a ejecutar (def: 0,0 1,0 0,1 1,1)")
+    ap.add_argument("-o", "--out-dir", default="build/xsim/ablation", help="Carpeta de salida para CSV/logs")
+    ap.add_argument("--skip-build", action="store_true", help="Reutiliza xvlog/xelab si ya existen")
+    args = ap.parse_args()
+
+    configs = parse_configs(args.configs)
+    out_dir = Path(args.out_dir)
+    if not out_dir.is_absolute():
+        out_dir = REPO_ROOT / out_dir
+    XSIM_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    print(f"=== HPicoRV32 XSim Ablation | APP={args.app} | N={args.runs} | seed={args.seed} | configs={configs} ===")
+    print(f"    Salida: {out_dir}\n")
+
+    # 1. Generar los 4 catálogos TSV (CPU/SoC)
+    run_cmd([sys.executable, REPO_ROOT / "scripts/fi/gen_targets.py", "--all"])
+
+    # 2. Compilar RTL + tb_fi_soc una sola vez con xvlog
+    if not args.skip_build:
+        rtl_files = [REPO_ROOT / "tb/tb_fi_soc.v"]
+        for sub in ("core", "mem", "periph", "top"):
+            rtl_files.extend(sorted((REPO_ROOT / "rtl" / sub).glob("*.v")))
+        run_cmd(["xvlog", "-d", "VIVADO_MEM_INIT", *rtl_files], cwd=XSIM_DIR)
+
+    # 3. Recorrer la matriz de ablación
+    results = []
+    for tmr, ecc in configs:
+        snap = f"sim_tmr{tmr}_ecc{ecc}"
+        csv_path = out_dir / f"fi_xsim_tmr{tmr}_ecc{ecc}.csv"
+        log_path = out_dir / f"fi_xsim_tmr{tmr}_ecc{ecc}.log"
+        targets_path = REPO_ROOT / "build/fi_targets" / f"targets_tmr{tmr}_ecc{ecc}.tsv"
+
+        print(f"\n--- [CFG] TMR={tmr}, ECC={ecc} (REG+MEM) | N={args.runs} | seed={args.seed} ---")
+
+        # Firmware del ancho adecuado (32b si ecc=0, 39b si ecc=1) copiado a build/xsim/
+        run_cmd(["make", "sw", f"APP={args.app}", f"SIM_FAST={args.sim_fast}", f"ECC={ecc}"])
+        shutil.copyfile(REPO_ROOT / "build/firmware.hex", XSIM_DIR / "firmware.hex")
+
+        # Elaborar snapshot para esta combinación de parámetros
+        if not args.skip_build or not (XSIM_DIR / "xsim.dir" / snap).exists():
+            run_cmd([
+                "xelab", "-debug", "all",
+                "-generic_top", f"ENABLE_TMR={tmr}",
+                "-generic_top", f"ENABLE_REG_ECC={ecc}",
+                "-generic_top", f"ENABLE_MEM_ECC={ecc}",
+                "tb_fi_soc", "-s", snap,
+            ], cwd=XSIM_DIR)
+
+        # Ejecutar campaña 1-SEU en XSim
+        env = os.environ.copy()
+        env.update({
+            "FI_TMR": str(tmr),
+            "FI_ECC": str(ecc),
+            "FI_NUM_RUNS": str(args.runs),
+            "FI_SEED": str(args.seed),
+            "FI_TARGETS": str(targets_path),
+            "FI_OUT_CSV": str(csv_path),
+        })
+        run_xsim(snap, env, log_path)
+        results.append((tmr, ecc, csv_path))
+
+    print_summary(results)
+
+
+if __name__ == "__main__":
+    main()
