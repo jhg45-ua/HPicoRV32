@@ -13,6 +13,8 @@ TB          ?= tb/tb_soc.v
 APP         ?= counter
 # Si vale 1, define -DSIM_FAST en sw/Makefile para acortar HEARTBEAT_DELAY y acelerar UART en simulación
 SIM_FAST    ?= 0
+# Si vale 1, genera firmware.hex de 39 bits (Hsiao ECC); si vale 0, de 32 bits sin ECC
+ECC         ?= 1
 # Plusargs opcionales pasados al simulador
 SIM_ARGS    ?=
 
@@ -52,7 +54,7 @@ help:
 
 sw:
 	@mkdir -p $(BUILD_DIR)
-	$(MAKE) -C sw APP=$(APP) SIM_FAST=$(SIM_FAST)
+	$(MAKE) -C sw APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC)
 
 SIM_DEPS := $(if $(filter tb/tb_soc.v,$(TB)),sw,)
 sim: $(SIM_DEPS)

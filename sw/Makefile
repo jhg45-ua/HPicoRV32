@@ -10,6 +10,8 @@ MEM_WORDS := 2048
 # Aplicación en sw/apps/$(APP)/ y flag de simulación rápida
 APP       ?= counter
 SIM_FAST  ?= 0
+ECC           ?= 1
+MAKEHEX_FLAGS := $(if $(filter 1,$(ECC)),--ecc,)
 
 CFLAGS    := -Os -mabi=ilp32 -march=rv32i -ffreestanding -nostdlib --std=gnu99
 ifeq ($(SIM_FAST),1)
@@ -40,7 +42,7 @@ $(BUILD_DIR):
 # Registra APP y SIM_FAST activos para recompilar automáticamente si cambia alguno
 CFG_FILE := $(BUILD_DIR)/.sw_cfg
 $(CFG_FILE): force_cfg | $(BUILD_DIR)
-	@echo "APP=$(APP) SIM_FAST=$(SIM_FAST)" > $@.tmp
+	@echo "APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC)" > $@.tmp
 	@cmp -s $@.tmp $@ 2>/dev/null || mv $@.tmp $@
 	@rm -f $@.tmp
 
@@ -53,8 +55,8 @@ $(BUILD_DIR)/$(APP).elf: $(CRT0) $(APP_SRCS) $(APP_HDRS) $(COMMON_HDRS) $(LDS) $
 $(BUILD_DIR)/$(APP).bin: $(BUILD_DIR)/$(APP).elf
 	$(TOOLCHAIN)objcopy -O binary $< $@
 
-$(BUILD_DIR)/firmware.hex: $(BUILD_DIR)/$(APP).bin $(MAKEHEX)
-	python3 $(MAKEHEX) $< $(MEM_WORDS) --ecc > $@
+$(BUILD_DIR)/firmware.hex: $(BUILD_DIR)/$(APP).bin $(MAKEHEX) $(CFG_FILE)
+	python3 $(MAKEHEX) $< $(MEM_WORDS) $(MAKEHEX_FLAGS) > $@
 
 clean:
 	rm -f $(BUILD_DIR)/*.elf $(BUILD_DIR)/*.bin $(BUILD_DIR)/*.hex $(BUILD_DIR)/*.map
