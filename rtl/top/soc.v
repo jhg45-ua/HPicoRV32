@@ -12,6 +12,7 @@ module soc #(
     parameter integer DMEM_WORDS = 2048,  // 8 KB: 0x0000_2000 - 0x0000_3FFF
     parameter [0:0] ENABLE_TMR = 1'b1,  // TMR 2-de-3 en PC y control de CPU
     parameter [0:0] ENABLE_REG_ECC = 1'b1,  // ECC Hsiao (39,32) en cpuregs
+    parameter [0:0] ENABLE_MEM_ECC = ENABLE_REG_ECC,  // ECC Hsiao (39,32) en IMEM y DMEM
     parameter FIRMWARE_FILE = "build/firmware.hex",
     parameter integer FATAL_MSG_LEN = 32,
     parameter [8*FATAL_MSG_LEN-1:0] FATAL_MSG_PREFIX = "[HPicoRV32 FATAL] "
@@ -156,11 +157,12 @@ module soc #(
 
   // IMEM: 8 KB con Hsiao SEC-DED (READ_ONLY=1 desde bus, pero con auto-scrubbing interno)
   bram_ecc #(
-      .WORDS    (IMEM_WORDS),
-      .ADDR_BITS(IMEM_ADDR_BITS),
-      .READ_ONLY(1'b1),
-      .USE_INIT (1'b1),
-      .INIT_FILE(FIRMWARE_FILE)
+      .WORDS     (IMEM_WORDS),
+      .ADDR_BITS (IMEM_ADDR_BITS),
+      .READ_ONLY (1'b1),
+      .USE_INIT  (1'b1),
+      .INIT_FILE (FIRMWARE_FILE),
+      .ENABLE_ECC(ENABLE_MEM_ECC)
   ) imem (
       .clk    (clk),
       .resetn (sys_resetn),
@@ -178,10 +180,11 @@ module soc #(
   // Nota: solo bloqueamos escrituras cuando la CPU entra en parada definitiva (cpu_trap=1),
   // permitiendo que durante un Soft-Trap el manejador pueda guardar registros en la pila (DMEM).
   bram_ecc #(
-      .WORDS    (DMEM_WORDS),
-      .ADDR_BITS(DMEM_ADDR_BITS),
-      .READ_ONLY(1'b0),
-      .USE_INIT (1'b0)
+      .WORDS     (DMEM_WORDS),
+      .ADDR_BITS (DMEM_ADDR_BITS),
+      .READ_ONLY (1'b0),
+      .USE_INIT  (1'b0),
+      .ENABLE_ECC(ENABLE_MEM_ECC)
   ) dmem (
       .clk    (clk),
       .resetn (sys_resetn),
