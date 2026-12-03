@@ -13,6 +13,7 @@ proc get_env {name default_val} {
 
 set cfg_tmr      [get_env FI_TMR       1]
 set cfg_ecc      [get_env FI_ECC       1]
+set mem_bits     [expr {$cfg_ecc ? 39 : 32}]
 set num_runs     [get_env FI_NUM_RUNS  100]
 set base_seed    [get_env FI_SEED      42]
 set targets_file [get_env FI_TARGETS   "../fi_targets/targets_tmr${cfg_tmr}_ecc${cfg_ecc}.tsv"]
@@ -156,7 +157,7 @@ set timeout_cycles [expr {$g_cycles * 3}]
 
 puts "=== FI XSim (TMR=$cfg_tmr ECC=$cfg_ecc | N=$num_runs | seed=$base_seed) ==="
 puts "  Golden OK: warmup=$g_warmup cycles=$g_cycles timeout=$timeout_cycles uart_len=$g_ulen"
-puts "  Objetivos: CPU_SOC=$num_cpu_targets bits | IMEM=2048x39b | DMEM=2048x39b"
+puts "  Objetivos: CPU_SOC=$num_cpu_targets bits | IMEM=2048x${mem_bits}b | DMEM=2048x${mem_bits}b"
 puts "  CSV:       $out_csv"
 
 # 4. Abrir CSV y contadores de resumen
@@ -211,7 +212,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
         set widx   [expr {int(rand() * 2048)}]
         set wpath  "/tb_fi_soc/uut/imem/u_bram/mem\[$widx\]"
         set tlabel "imem.mem\[$widx\]"
-        set bit    [expr {int(rand() * 39)}]
+        set bit    [expr {int(rand() * $mem_bits)}]
         set domain "imem"
     } else {
         # Objetivo DMEM: sorteo de palabra (0..2047) y bit (0..38)
@@ -219,7 +220,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
         set widx   [expr {int(rand() * 2048)}]
         set wpath  "/tb_fi_soc/uut/dmem/u_bram/mem\[$widx\]"
         set tlabel "dmem.mem\[$widx\]"
-        set bit    [expr {int(rand() * 39)}]
+        set bit    [expr {int(rand() * $mem_bits)}]
         set domain "dmem"
     }
     incr btot($block)
