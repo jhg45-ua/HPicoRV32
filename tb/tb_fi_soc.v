@@ -8,10 +8,20 @@
 
 `timescale 1 ns / 1 ps
 
+`ifndef DEF_ENABLE_TMR
+`define DEF_ENABLE_TMR 1'b1
+`endif
+`ifndef DEF_ENABLE_REG_ECC
+`define DEF_ENABLE_REG_ECC 1'b1
+`endif
+`ifndef DEF_ENABLE_MEM_ECC
+`define DEF_ENABLE_MEM_ECC `DEF_ENABLE_REG_ECC
+`endif
+
 module tb_fi_soc #(
-    parameter [0:0] ENABLE_TMR = 1'b1,
-    parameter [0:0] ENABLE_REG_ECC = 1'b1,
-    parameter [0:0] ENABLE_MEM_ECC = ENABLE_REG_ECC,
+    parameter [0:0] ENABLE_TMR = `DEF_ENABLE_TMR,
+    parameter [0:0] ENABLE_REG_ECC = `DEF_ENABLE_REG_ECC,
+    parameter [0:0] ENABLE_MEM_ECC = `DEF_ENABLE_MEM_ECC,
     parameter FIRMWARE_FILE = "build/firmware.hex",
     parameter integer UART_BIT_CYCLES = 16  // SIM_FAST: UART_DIV(14) + 2 = 16
 );

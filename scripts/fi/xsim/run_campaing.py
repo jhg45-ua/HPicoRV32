@@ -110,7 +110,7 @@ def main():
 
     # 2. Compilar RTL + tb_fi_soc una sola vez con xvlog
     if not args.skip_build:
-        rtl_files = [REPO_ROOT / "tb/tb_fi_soc.v"]
+        rtl_files = []
         for sub in ("core", "mem", "periph", "top"):
             rtl_files.extend(sorted((REPO_ROOT / "rtl" / sub).glob("*.v")))
         run_cmd(["xvlog", "-d", "VIVADO_MEM_INIT", *rtl_files], cwd=XSIM_DIR)
@@ -132,12 +132,13 @@ def main():
         # Elaborar snapshot para esta combinación de parámetros
         if not args.skip_build or not (XSIM_DIR / "xsim.dir" / snap).exists():
             run_cmd([
-                "xelab", "-debug", "all",
-                "-generic_top", f"ENABLE_TMR={tmr}",
-                "-generic_top", f"ENABLE_REG_ECC={ecc}",
-                "-generic_top", f"ENABLE_MEM_ECC={ecc}",
-                "tb_fi_soc", "-s", snap,
+                "xvlog", "-d", "VIVADO_MEM_INIT",
+                "-d", f"DEF_ENABLE_TMR={tmr}",
+                "-d", f"DEF_ENABLE_REG_ECC={ecc}",
+                "-d", f"DEF_ENABLE_MEM_ECC={ecc}",
+                REPO_ROOT / "tb/tb_fi_soc.v",
             ], cwd=XSIM_DIR)
+            run_cmd(["xelab", "-debug", "all", "tb_fi_soc", "-s", snap], cwd=XSIM_DIR)
 
         # Ejecutar campaña 1-SEU en XSim
         env = os.environ.copy()
@@ -149,7 +150,11 @@ def main():
             "FI_TARGETS": str(targets_path),
             "FI_OUT_CSV": str(csv_path),
         })
+        if csv_path.exists():
+            csv_path.unlink()
         run_xsim(snap, env, log_path)
+        if not csv_path.exists():
+            raise SystemExit(f"ERROR: xsim ({snap}) no generó {csv_path}. Revisa {log_path}")
         results.append((tmr, ecc, csv_path))
 
     print_summary(results)
