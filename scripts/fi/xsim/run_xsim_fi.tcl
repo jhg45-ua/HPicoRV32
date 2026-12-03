@@ -1,6 +1,6 @@
 # ==============================================================================
 # Proyecto: HPicoRV32 — Campaña ligera 1-SEU en Vivado XSim (CPU/SoC + IMEM + DMEM)
-# Uso:      cd build/xsim && FI_NUM_RUNS=10 xsim sim_tmr1_ecc1 <<< "source -notrace ../../scripts/fi/run_xsim_fi.tcl"
+# Uso:      cd build/xsim && FI_NUM_RUNS=10 xsim sim_tmr1_ecc1 <<< "source -notrace ../../scripts/fi/xsim/run_xsim_fi.tcl"
 # ==============================================================================
 
 # Helper: obtiene el valor de una variable de entorno, o un valor por defecto
@@ -16,6 +16,7 @@ set cfg_ecc      [get_env FI_ECC       1]
 set num_runs     [get_env FI_NUM_RUNS  100]
 set base_seed    [get_env FI_SEED      42]
 set targets_file [get_env FI_TARGETS   "../fi_targets/targets_tmr${cfg_tmr}_ecc${cfg_ecc}.tsv"]
+set out_csv      [get_env FI_OUT_CSV   "fi_xsim_tmr${cfg_tmr}_ecc${cfg_ecc}.csv"]
 
 # Inicializa generador pseudoaleatorio de Tcl con semilla reproducible
 expr {srand($base_seed)}
@@ -52,17 +53,37 @@ proc setup_stop_triggers {} {
     add_condition -notrace -name stop_trap {/tb_fi_soc/trap_flag == 1} {stop}
 }
 
+proc arm_detect_trigger {} {
+    add_condition -notrace -name stop_detect {/tb_fi_soc/uut/cpu/tmr_pc_err == 1 || /tb_fi_soc/uut/cpu/tmr_ctrl_err == 1 || /tb_fi_soc/uut/cpu/reg_sbe_event == 1 || /tb_fi_soc/uut/cpu/reg_dbe_event == 1 || /tb_fi_soc/uut/imem_sbe == 1 || /tb_fi_soc/uut/imem_dbe == 1 || /tb_fi_soc/uut/dmem_sbe == 1 || /tb_fi_soc/uut/dmem_dbe == 1} {stop}
+}
+
+proc check_detect_src {} {
+    if {[get_value -radix bin /tb_fi_soc/uut/cpu/tmr_pc_err]    eq "1"} { return "tmr_pc" }
+    if {[get_value -radix bin /tb_fi_soc/uut/cpu/tmr_ctrl_err]  eq "1"} { return "tmr_ctrl" }
+    if {[get_value -radix bin /tb_fi_soc/uut/cpu/reg_sbe_event] eq "1"} { return "reg_sbe" }
+    if {[get_value -radix bin /tb_fi_soc/uut/cpu/reg_dbe_event] eq "1"} { return "reg_dbe" }
+    if {[get_value -radix bin /tb_fi_soc/uut/imem_sbe]          eq "1"} { return "imem_sbe" }
+    if {[get_value -radix bin /tb_fi_soc/uut/imem_dbe]          eq "1"} { return "imem_dbe" }
+    if {[get_value -radix bin /tb_fi_soc/uut/dmem_sbe]          eq "1"} { return "dmem_sbe" }
+    if {[get_value -radix bin /tb_fi_soc/uut/dmem_dbe]          eq "1"} { return "dmem_dbe" }
+    return "none"
+}
+
 # Inyecta un cambio de bit (SEU) en la ruta especificada
 proc inject_seu {path bit_idx} {
     # Current value (binario) y ancho de palabra
     set cur     [string trim [get_value -radix bin $path]]
     set width   [string length $cur]
+
     # str_idx: indice de caracter en cadena binaria MSB->LSB (el bit Verilog 0 es el ultimo caracter)
     set str_idx [expr {$width - 1 - $bit_idx}]
+
     set old_bit [string index $cur $str_idx]
     set new_bit [expr {$old_bit eq "0" ? "1" : "0"}]
+
     set new_val [string replace $cur $str_idx $str_idx $new_bit]
     set_value -radix bin $path $new_val
+
     puts "Inyectando SEU en $path (bit $bit_idx): $old_bit -> $new_bit"
     return [list $old_bit $new_bit $width]
 }
@@ -109,8 +130,29 @@ proc capture_arch_state {} {
     return [list $pc $regs]
 }
 
+# Helper: imprime estadisticas de una lista de valores numericos
+proc print_stat {label vals unit} {
+    set n [llength $vals]
+    if {$n == 0} {
+        puts [format {  %-22s n=  0 (sin eventos)} $label]
+        return
+    }
+    set sum 0.0
+    set vmin [lindex $vals 0]
+    set vmax [lindex $vals 0]
+    foreach v $vals {
+        set sum [expr {$sum + $v}]
+        if {$v < $vmin} { set vmin $v }
+        if {$v > $vmax} { set vmax $v }
+    }
+    set avg [expr {$sum / $n}]
+    puts [format {  %-22s n=%3d | avg=%8.2f %-3s | min=%g | max=%g} $label $n $avg $unit $vmin $vmax]
+}
+
 # 3. Golden Run 
+
 # Preparamos triggers de parada y ejecutamos hasta el final (done_flag=1 o trap_flag=1)
+set t_campaign_start [clock milliseconds]
 setup_stop_triggers
 run 2000 us
 
@@ -136,13 +178,46 @@ set timeout_cycles [expr {$g_cycles * 3}]
 puts "=== FI XSim (TMR=$cfg_tmr ECC=$cfg_ecc | N=$num_runs | seed=$base_seed) ==="
 puts "  Golden OK: warmup=$g_warmup cycles=$g_cycles timeout=$timeout_cycles uart_len=$g_ulen"
 puts "  Objetivos: CPU_SOC=$num_cpu_targets bits | IMEM=2048x39b | DMEM=2048x39b"
+puts "  CSV:       $out_csv"
 
-# 4. Bucle principal de 1-SEU (sorteo independiente de 1/3 por ejecuccion)
+# 4. Abrir CSV y contadores de resumen
+set csv_fp [open $out_csv w]
+puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_logic_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms"
+
+array set cnt {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
+array set det_cnt {}
+foreach b {CPU_SOC IMEM DMEM} {
+    set btot($b) 0
+    set bscrub($b) 0
+    foreach c {No_Effect Latent Wrong_Result Timed_Out Exception} {
+        set bcat($b,$c) 0
+    }
+}
+set list_wall   {}
+set list_dcyc   {}
+set list_detect {}
+set list_trap   {}
+
+# 5. Bucle principal de 1-SEU (sorteo independiente de 1/3 por ejecuccion)
 # cnt -> contador de resultados por categoria; bcnt -> contador de resultados por dominio (CPU_SOC, IMEM, DMEM)
-array set cnt  {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
-array set bcnt {CPU_SOC 0 IMEM 0 DMEM 0}
+array set cnt {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
+array set det_cnt {}
+foreach b {CPU_SOC IMEM DMEM} {
+    set btot($b) 0
+    set bscrub($b) 0
+    foreach c {No_Effect Latent Wrong_Result Timed_Out Exception} {
+        set bcat($b,$c) 0
+    }
+}
+set list_wall   {}
+set list_dcyc   {}
+set list_detect {}
+set list_trap   {}
 
 for {set r 0} {$r < $num_runs} {incr r} {
+    set t_run_start [clock milliseconds]
+    set run_id [expr {$r + 1}]
+
     set blk_pick [expr {int(rand() * 3)}]
     if {$blk_pick == 0} {
         # Objetivo CPU_SOC: sorteo de registro, bit y dominio (TMR/ECC)
@@ -169,7 +244,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
         set bit    [expr {int(rand() * 39)}]
         set domain "dmem"
     }
-    incr bcnt($block)
+    incr btot($block)
 
     # Ciclo de inyeccion aleatorio dentro de la ventana de ejecucion (warmup..done)
     set inj_cycle [expr {$g_warmup + int(rand() * $win_len)}]
@@ -180,6 +255,26 @@ for {set r 0} {$r < $num_runs} {incr r} {
     set val_inj ""
     if {$block eq "IMEM" || $block eq "DMEM"} {
         set val_inj [get_value -radix hex $wpath]
+    }
+
+    # Medicion de latencia hasta primer evento de deteccion/correccion HW
+    set detect_latency -1
+    set det_src [check_detect_src]
+    if {$det_src ne "none"} {
+        set detect_latency 0
+    } else {
+        set cur_c [get_value -radix unsigned /tb_fi_soc/cycle_cnt]
+        if {[get_value -radix unsigned /tb_fi_soc/done_flag] == 0 &&
+            [get_value -radix unsigned /tb_fi_soc/trap_flag] == 0 &&
+            $timeout_cycles > $cur_c} {
+            arm_detect_trigger
+            run [expr {($timeout_cycles - $cur_c) * 10}] ns
+            set det_src [check_detect_src]
+            if {$det_src ne "none"} {
+                set detect_latency [expr {[get_value -radix unsigned /tb_fi_soc/cycle_cnt] - $inj_cycle}]
+            }
+            setup_stop_triggers
+        }
     }
 
     # Dejamos correr hasta el final (done_flag=1 o trap_flag=1) o hasta timeout
@@ -193,10 +288,14 @@ for {set r 0} {$r < $num_runs} {incr r} {
     # Oraculos finales; f(inal)_var
     set f_done   [get_value -radix unsigned /tb_fi_soc/done_flag]
     set f_trap   [get_value -radix unsigned /tb_fi_soc/trap_flag]
+    set f_cause  [get_value -radix unsigned /tb_fi_soc/uut/cpu/trap_cause]
     set f_cycles [get_value -radix unsigned /tb_fi_soc/cycle_cnt]
     set f_ulen   [get_value -radix unsigned /tb_fi_soc/uart_len]
     set f_ubytes [get_value -radix hex      /tb_fi_soc/uart_bytes]
     set uart_match [expr {$f_ulen == $g_ulen && $f_ubytes eq $g_ubytes ? 1 : 0}]
+
+    set delta_cycles [expr {$f_cycles - $g_cycles}]
+    set trap_latency [expr {$f_trap == 1 ? ($f_cycles - $inj_cycle) : -1}]
 
     set f_arch   [capture_arch_state]
     set pc_match [expr {[lindex $f_arch 0] eq $g_pc ? 1 : 0}]
@@ -224,6 +323,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
             set sbu [get_value -radix unsigned /tb_fi_soc/uut/count_ecc_dmem_sbu]
         }
         set scrubbed [expr {$sbu > 0 && $val_end ne $val_inj ? 1 : 0}]
+        if {$scrubbed == 1} { incr bscrub($block) }
     }
 
     # Clasificacion Travessini (5 categorias)
@@ -239,13 +339,63 @@ for {set r 0} {$r < $num_runs} {incr r} {
         set outcome "Latent"
     }
     incr cnt($outcome)
+    incr bcat($block,$outcome)
 
-    puts [format {  [%3d/%3d] %-7s %-20s bit=%2d @cyc=%5d -> %-12s (dCyc=%+d scrub=%d)} \
-        [expr {$r + 1}] $num_runs $block $tlabel $bit $inj_cycle $outcome [expr {$f_cycles - $g_cycles}] $scrubbed]
+    set wall_ms [expr {[clock milliseconds] - $t_run_start}]
+    lappend list_wall $wall_ms
+    if {$f_done == 1 && $f_trap == 0} { lappend list_dcyc $delta_cycles }
+    if {$detect_latency >= 0} {
+        lappend list_detect $detect_latency
+        if {[info exists det_cnt($det_src)]} { incr det_cnt($det_src) } else { set det_cnt($det_src) 1 }
+    }
+    if {$trap_latency >= 0} { lappend list_trap $trap_latency }
+
+    puts $csv_fp [join [list \
+        $run_id $cfg_tmr $cfg_ecc $base_seed $block $domain $tlabel $bit $inj_cycle \
+        $outcome $uart_match $regs_logic_match $pc_match $f_cause $scrubbed $det_src \
+        $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms] ","]
+    flush $csv_fp
+
+    puts [format {  [%3d/%3d] %-7s %-18s b=%2d @%5d -> %-12s det=%-8s(%5d) dCyc=%+4d trap=%5d %4dms} \
+        $run_id $num_runs $block $tlabel $bit $inj_cycle $outcome $det_src $detect_latency $delta_cycles $trap_latency $wall_ms]
 }
 
-puts "\n=== RESUMEN (N=$num_runs) ==="
-puts "  Bloques:    CPU_SOC=$bcnt(CPU_SOC) | IMEM=$bcnt(IMEM) | DMEM=$bcnt(DMEM)"
-puts "  Travessini: No_Effect=$cnt(No_Effect) | Latent=$cnt(Latent) | Wrong_Result=$cnt(Wrong_Result) | Timed_Out=$cnt(Timed_Out) | Exception=$cnt(Exception)"
+close $csv_fp
+set total_s [expr {([clock milliseconds] - $t_campaign_start) / 1000.0}]
+
+# 6. Resumen estadistico final
+puts "\n=========================================================================="
+puts [format {RESUMEN FINAL XSim (TMR=%d ECC=%d | N=%d | seed=%d | tiempo=%.2f s)} \
+    $cfg_tmr $cfg_ecc $num_runs $base_seed $total_s]
+puts "=========================================================================="
+puts "Travessini global:"
+foreach c {No_Effect Latent Wrong_Result Timed_Out Exception} {
+    puts [format {  %-14s %3d (%5.1f%%)} $c $cnt($c) [expr {100.0 * $cnt($c) / $num_runs}]]
+}
+
+puts "\nDesglose por bloque:"
+foreach b {CPU_SOC IMEM DMEM} {
+    set extra ""
+    if {$b eq "IMEM" || $b eq "DMEM"} { set extra " | scrubbed=$bscrub($b)" }
+    puts [format {  %-7s (n=%3d): NoEff=%2d Lat=%2d Wrong=%2d Tout=%2d Exc=%2d%s} \
+        $b $btot($b) $bcat($b,No_Effect) $bcat($b,Latent) $bcat($b,Wrong_Result) \
+        $bcat($b,Timed_Out) $bcat($b,Exception) $extra]
+}
+
+puts "\nDetectores HW disparados:"
+if {[array size det_cnt] == 0} {
+    puts "  (ninguno)"
+} else {
+    foreach k [lsort [array names det_cnt]] {
+        puts [format {  %-12s %3d} $k $det_cnt($k)]
+    }
+}
+
+puts "\nMetricas temporales:"
+print_stat "wall_ms (corrida)"      $list_wall   "ms"
+print_stat "delta_cycles (done=1)"  $list_dcyc   "cyc"
+print_stat "detect_latency"         $list_detect "cyc"
+print_stat "trap_latency"           $list_trap   "cyc"
+puts "CSV guardado en: $out_csv"
 
 exit 0
