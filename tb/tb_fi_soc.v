@@ -71,6 +71,8 @@ module tb_fi_soc #(
   reg         warmup_done;
   reg  [31:0] warmup_cycle;
   reg  [31:0] trap_cycle;
+  reg  [31:0] sp_min;
+  wire [31:0] sp_cur = uut.cpu.cpuregs[2][31:0];
   wire        done_flag = (leds == 15'h7FFF) && !trap;
   wire        trap_flag = trap;
 
@@ -80,11 +82,15 @@ module tb_fi_soc #(
       warmup_done  <= 1'b0;
       warmup_cycle <= 32'd0;
       trap_cycle   <= 32'd0;
+      sp_min       <= uut.DMEM_END;
     end else begin
       cycle_cnt <= cycle_cnt + 32'd1;
       if (!warmup_done && (leds == 15'h0001)) begin
         warmup_done  <= 1'b1;
         warmup_cycle <= cycle_cnt;
+      end
+      if (warmup_done && !done_flag && (sp_cur >= uut.DMEM_BASE) && (sp_cur < sp_min)) begin
+        sp_min <= sp_cur;
       end
       if (trap && (trap_cycle == 32'd0)) begin
         trap_cycle <= cycle_cnt;
@@ -187,7 +193,8 @@ module tb_fi_soc #(
                ENABLE_REG_ECC, ENABLE_MEM_ECC);
       $display("  done=%0d trap=%0d warmup_cycle=%0d total_cycles=%0d", done_flag, trap_flag,
                warmup_cycle, cycle_cnt);
-      $display("  final_pc=0x%08h uart_len=%0d", uut.cpu.reg_pc, uart_len);
+      $display("  final_pc=0x%08h uart_len=%0d sp_min=0x%08h (stack=%0d B)", uut.cpu.reg_pc,
+               uart_len, sp_min, uut.DMEM_END - sp_min);
       $write("  uart_text=\"");
       for (idx = 0; idx < uart_len && idx < 64; idx = idx + 1) begin
         if (uart_bytes[8*idx+:8] >= 8'h20 && uart_bytes[8*idx+:8] <= 8'h7E)
