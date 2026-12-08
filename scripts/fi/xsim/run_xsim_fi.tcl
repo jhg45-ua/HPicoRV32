@@ -19,6 +19,18 @@ set base_seed    [get_env FI_SEED      42]
 set targets_file [get_env FI_TARGETS   "../fi_targets/targets_tmr${cfg_tmr}_ecc${cfg_ecc}.tsv"]
 set out_csv      [get_env FI_OUT_CSV   "fi_xsim_tmr${cfg_tmr}_ecc${cfg_ecc}.csv"]
 
+set mem_scope       [get_env FI_MEM_SCOPE    "active"]
+set mem_ranges_file [get_env FI_MEM_RANGES   "../fi_targets/mem_ranges.tsv"]
+set imem_total_words [get_env FI_IMEM_WORDS  2048]
+set dmem_total_words [get_env FI_DMEM_WORDS  2048]
+set dmem_base       [get_env FI_DMEM_BASE    0x2000]
+set dmem_end        [expr {$dmem_base + ($dmem_total_words * 4)}]
+
+if {$mem_scope eq "active" && ![file exists $mem_ranges_file]} {
+    puts "ERROR: No existe $mem_ranges_file (necesario para FI_MEM_SCOPE=active)."
+    exit 1
+}
+
 # Inicializa generador pseudoaleatorio de Tcl con semilla reproducible
 expr {srand($base_seed)}
 
@@ -143,6 +155,9 @@ set g_warmup [get_value -radix unsigned /tb_fi_soc/warmup_cycle]
 set g_cycles [get_value -radix unsigned /tb_fi_soc/cycle_cnt]
 set g_ulen   [get_value -radix unsigned /tb_fi_soc/uart_len]
 set g_ubytes [get_value -radix hex      /tb_fi_soc/uart_bytes]
+set g_sp_min [get_value -radix unsigned /tb_fi_soc/sp_min]
+set g_stack_bytes [expr {$dmem_end - $g_sp_min}]
+set g_stack_words 0
 set g_arch   [capture_arch_state]
 set g_pc     [lindex $g_arch 0]
 set g_regs   [lindex $g_arch 1]
@@ -155,7 +170,54 @@ if {$g_done != 1 || $g_trap != 0} {
 set win_len        [expr {$g_cycles - $g_warmup}]
 set timeout_cycles [expr {$g_cycles * 3}]
 
-puts "=== FI XSim (TMR=$cfg_tmr ECC=$cfg_ecc | N=$num_runs | seed=$base_seed) ==="
+# Construir listas de palabras válidas en IMEM y DMEM (active = ELF + pila real; full = toda la BRAM)
+array set imem_seen {}
+array set dmem_seen {}
+if {$mem_scope eq "full"} {
+    for {set w 0} {$w < $imem_total_words} {incr w} { set imem_seen($w) 1 }
+    for {set w 0} {$w < $dmem_total_words} {incr w} { set dmem_seen($w) 1 }
+} else {
+    set mfp [open $mem_ranges_file r]
+    while {[gets $mfp mline] >= 0} {
+        if {$mline eq ""} continue
+        set mcols [split $mline "\t"]
+        set mmem  [lindex $mcols 0]
+        set ws    [lindex $mcols 4]
+        set we    [lindex $mcols 5]
+        for {set w $ws} {$w <= $we} {incr w} {
+            if {$mmem eq "IMEM"} { set imem_seen($w) 1 }
+            if {$mmem eq "DMEM"} { set dmem_seen($w) 1 }
+        }
+    }
+    close $mfp
+    # Añadir rango dinámico real de pila [sp_min .. dmem_end)
+    if {$g_sp_min >= $dmem_base && $g_sp_min < $dmem_end} {
+        set w_sp_start [expr {($g_sp_min - $dmem_base) >> 2}]
+        set w_sp_end   [expr {$dmem_total_words - 1}]
+        set g_stack_words [expr {$w_sp_end - $w_sp_start + 1}]
+        for {set w $w_sp_start} {$w <= $w_sp_end} {incr w} {
+            set dmem_seen($w) 1
+        }
+    }
+}
+set imem_active_words [lsort -integer [array names imem_seen]]
+set dmem_active_words [lsort -integer [array names dmem_seen]]
+set num_imem_words [llength $imem_active_words]
+set num_dmem_words [llength $dmem_active_words]
+if {$num_imem_words == 0 || $num_dmem_words == 0} {
+    puts "ERROR: Lista de palabras activas vacía (IMEM=$num_imem_words DMEM=$num_dmem_words)."
+    exit 1
+}
+
+set imem_pct [expr {100.0 * $num_imem_words / $imem_total_words}]
+set dmem_pct [expr {100.0 * $num_dmem_words / $dmem_total_words}]
+puts "=== FI XSim (TMR=$cfg_tmr ECC=$cfg_ecc | N=$num_runs | seed=$base_seed | mem=$mem_scope) ==="
+puts [format {  Golden OK: warmup=%d cycles=%d timeout=%d uart_len=%d sp_min=0x%08x (stack=%d B, %d w)} \
+    $g_warmup $g_cycles $timeout_cycles $g_ulen $g_sp_min $g_stack_bytes $g_stack_words]
+puts [format {  Objetivos: CPU_SOC=%d bits | IMEM=%d/%d (%.1f%%)x%db | DMEM=%d/%d (%.1f%%)x%db} \
+    $num_cpu_targets $num_imem_words $imem_total_words $imem_pct $mem_bits \
+    $num_dmem_words $dmem_total_words $dmem_pct $mem_bits]
+puts "  CSV:       $out_csv"
 puts "  Golden OK: warmup=$g_warmup cycles=$g_cycles timeout=$timeout_cycles uart_len=$g_ulen"
 puts "  Objetivos: CPU_SOC=$num_cpu_targets bits | IMEM=2048x${mem_bits}b | DMEM=2048x${mem_bits}b"
 puts "  CSV:       $out_csv"
@@ -207,17 +269,17 @@ for {set r 0} {$r < $num_runs} {incr r} {
         set bit    [lindex $t 2]
         set domain [lindex $t 3]
     } elseif {$blk_pick == 1} {
-        # Objetivo IMEM: sorteo de palabra (0..2047) y bit (0..38)
+        # Objetivo IMEM: sorteo uniforme sobre palabras activas y bit (0..38)
         set block  "IMEM"
-        set widx   [expr {int(rand() * 2048)}]
+        set widx   [lindex $imem_active_words [expr {int(rand() * $num_imem_words)}]]
         set wpath  "/tb_fi_soc/uut/imem/u_bram/mem\[$widx\]"
         set tlabel "imem.mem\[$widx\]"
         set bit    [expr {int(rand() * $mem_bits)}]
         set domain "imem"
     } else {
-        # Objetivo DMEM: sorteo de palabra (0..2047) y bit (0..38)
+        # Objetivo DMEM: sorteo uniforme sobre palabras activas (.data/.bss + pila) y bit (0..38)
         set block  "DMEM"
-        set widx   [expr {int(rand() * 2048)}]
+        set widx   [lindex $dmem_active_words [expr {int(rand() * $num_dmem_words)}]]
         set wpath  "/tb_fi_soc/uut/dmem/u_bram/mem\[$widx\]"
         set tlabel "dmem.mem\[$widx\]"
         set bit    [expr {int(rand() * $mem_bits)}]

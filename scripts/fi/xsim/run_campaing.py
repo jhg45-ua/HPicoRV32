@@ -93,6 +93,8 @@ def main():
                     help="Pares TMR,ECC a ejecutar (def: 0,0 1,0 0,1 1,1)")
     ap.add_argument("-o", "--out-dir", default="build/xsim/ablation", help="Carpeta de salida para CSV/logs")
     ap.add_argument("--skip-build", action="store_true", help="Reutiliza xvlog/xelab si ya existen")
+    ap.add_argument("--mem-scope", choices=("active", "full"), default="active",
+                    help="Ventana de inyección en BRAM: active (.elf + pila) o full (toda la BRAM) (def: active)")
     args = ap.parse_args()
 
     configs = parse_configs(args.configs)
@@ -102,7 +104,7 @@ def main():
     XSIM_DIR.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"=== HPicoRV32 XSim Ablation | APP={args.app} | N={args.runs} | seed={args.seed} | configs={configs} ===")
+    print(f"=== HPicoRV32 XSim Ablation | APP={args.app} | N={args.runs} | seed={args.seed} | mem={args.mem_scope} | configs={configs} ===")
     print(f"    Salida: {out_dir}\n")
 
     # 1. Generar los 4 catálogos TSV (CPU/SoC)
@@ -129,6 +131,14 @@ def main():
         run_cmd(["make", "sw", f"APP={args.app}", f"SIM_FAST={args.sim_fast}", f"ECC={ecc}"])
         shutil.copyfile(REPO_ROOT / "build/firmware.hex", XSIM_DIR / "firmware.hex")
 
+        # Extraer rangos estáticos activos de IMEM/DMEM desde el .elf
+        mem_ranges_path = REPO_ROOT / "build/fi_targets" / f"mem_ranges_{args.app}.tsv"
+        run_cmd([
+            sys.executable, REPO_ROOT / "scripts/fi/gen_mem_ranges.py",
+            "--elf", REPO_ROOT / "build" / f"{args.app}.elf",
+            "--out", mem_ranges_path,
+        ])
+
         # Elaborar snapshot para esta combinación de parámetros
         if not args.skip_build or not (XSIM_DIR / "xsim.dir" / snap).exists():
             run_cmd([
@@ -149,6 +159,8 @@ def main():
             "FI_SEED": str(args.seed),
             "FI_TARGETS": str(targets_path),
             "FI_OUT_CSV": str(csv_path),
+            "FI_MEM_SCOPE": args.mem_scope,
+            "FI_MEM_RANGES": str(mem_ranges_path),
         })
         if csv_path.exists():
             csv_path.unlink()
