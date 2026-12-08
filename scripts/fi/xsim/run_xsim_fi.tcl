@@ -229,7 +229,7 @@ puts "  CSV:       $out_csv"
 
 # 4. Abrir CSV y contadores de resumen
 set csv_fp [open $out_csv w]
-puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us"
+puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us,golden_cycles,overhead_us"
 array set cnt {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
 array set det_cnt {}
 foreach b {CPU_SOC IMEM DMEM} {
@@ -345,6 +345,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
     set t_inj_us       [expr {$t_post_start - $t_inj_start}]
     set t_post_inj_us  [expr {$t_post_end   - $t_post_start}]
     set t_ej_faulty_us [expr {$t_post_end   - $t_pre_start}]
+    set overhead_us    [expr {$t_ej_faulty_us - $g_ej_us}]
 
     # Oraculos finales; f(inal)_var
     set f_done   [get_value -radix unsigned /tb_fi_soc/done_flag]
@@ -417,7 +418,9 @@ for {set r 0} {$r < $num_runs} {incr r} {
         $run_id $cfg_tmr $cfg_ecc $base_seed $block $domain $tlabel $bit $inj_cycle \
         $outcome $uart_match $regs_phys_match $pc_match $f_cause $scrubbed $det_src \
         $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms \
-        $g_ej_us $t_pre_inj_us $t_inj_us $t_post_inj_us $t_ej_faulty_us] ","]
+        $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms \
+        $g_ej_us $t_pre_inj_us $t_inj_us $t_post_inj_us $t_ej_faulty_us \
+        $g_cycles $overhead_us] ","]
     flush $csv_fp
 
     puts [format {  [%3d/%3d] %-7s %-18s b=%2d @%5d -> %-12s det=%-8s(%5d) dCyc=%+4d trap=%5d %4dms} \
