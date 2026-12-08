@@ -146,7 +146,10 @@ proc print_stat {label vals unit} {
 # Preparamos triggers de parada y ejecutamos hasta el final (done_flag=1 o trap_flag=1)
 set t_campaign_start [clock milliseconds]
 setup_stop_triggers
+set t_golden_start [clock microseconds]
 run 2000 us
+set g_ej_us [expr {[clock microseconds] - $t_golden_start}]
+set g_ej_ms [expr {$g_ej_us / 1000.0}]
 
 # g(olden)_var
 set g_done   [get_value -radix unsigned /tb_fi_soc/done_flag]
@@ -156,6 +159,10 @@ set g_cycles [get_value -radix unsigned /tb_fi_soc/cycle_cnt]
 set g_ulen   [get_value -radix unsigned /tb_fi_soc/uart_len]
 set g_ubytes [get_value -radix hex      /tb_fi_soc/uart_bytes]
 set g_sp_min [get_value -radix unsigned /tb_fi_soc/sp_min]
+set g_reg_mask_bin [string trim [get_value -radix bin /tb_fi_soc/reg_used_mask]]
+set g_reg_mask_hex [string trim [get_value -radix hex /tb_fi_soc/reg_used_mask]]
+set g_regs_used    [llength [regexp -all -inline {1} $g_reg_mask_bin]]
+set g_regs_pct     [expr {100.0 * $g_regs_used / 31.0}]
 set g_stack_bytes [expr {$dmem_end - $g_sp_min}]
 set g_stack_words 0
 set g_arch   [capture_arch_state]
@@ -212,19 +219,17 @@ if {$num_imem_words == 0 || $num_dmem_words == 0} {
 set imem_pct [expr {100.0 * $num_imem_words / $imem_total_words}]
 set dmem_pct [expr {100.0 * $num_dmem_words / $dmem_total_words}]
 puts "=== FI XSim (TMR=$cfg_tmr ECC=$cfg_ecc | N=$num_runs | seed=$base_seed | mem=$mem_scope) ==="
-puts [format {  Golden OK: warmup=%d cycles=%d timeout=%d uart_len=%d sp_min=0x%08x (stack=%d B, %d w)} \
-    $g_warmup $g_cycles $timeout_cycles $g_ulen $g_sp_min $g_stack_bytes $g_stack_words]
-puts [format {  Objetivos: CPU_SOC=%d bits | IMEM=%d/%d (%.1f%%)x%db | DMEM=%d/%d (%.1f%%)x%db} \
-    $num_cpu_targets $num_imem_words $imem_total_words $imem_pct $mem_bits \
+puts [format {  Golden OK: warmup=%d cycles=%d timeout=%d uart_len=%d sp_min=0x%08x (stack=%d B, %d w) | t_ej=%.2f ms} \
+    $g_warmup $g_cycles $timeout_cycles $g_ulen $g_sp_min $g_stack_bytes $g_stack_words $g_ej_ms]
+puts [format {  Objetivos: CPU_SOC=%d bits (cpuregs activos=%d/31 [%.1f%%] mask=0x%s) | IMEM=%d/%d (%.1f%%)x%db | DMEM=%d/%d (%.1f%%)x%db} \
+    $num_cpu_targets $g_regs_used $g_regs_pct $g_reg_mask_hex \
+    $num_imem_words $imem_total_words $imem_pct $mem_bits \
     $num_dmem_words $dmem_total_words $dmem_pct $mem_bits]
-puts "  CSV:       $out_csv"
-puts "  Golden OK: warmup=$g_warmup cycles=$g_cycles timeout=$timeout_cycles uart_len=$g_ulen"
-puts "  Objetivos: CPU_SOC=$num_cpu_targets bits | IMEM=2048x${mem_bits}b | DMEM=2048x${mem_bits}b"
 puts "  CSV:       $out_csv"
 
 # 4. Abrir CSV y contadores de resumen
 set csv_fp [open $out_csv w]
-puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms"
+puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us"
 array set cnt {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
 array set det_cnt {}
 foreach b {CPU_SOC IMEM DMEM} {
@@ -254,6 +259,12 @@ set list_wall   {}
 set list_dcyc   {}
 set list_detect {}
 set list_trap   {}
+
+set list_t_faulty_ms {}
+set list_t_pre_ms    {}
+set list_t_inj_us    {}
+set list_t_post_ms   {}
+set list_t_over_ms   {}
 
 for {set r 0} {$r < $num_runs} {incr r} {
     set t_run_start [clock milliseconds]
@@ -291,12 +302,15 @@ for {set r 0} {$r < $num_runs} {incr r} {
     set inj_cycle [expr {$g_warmup + int(rand() * $win_len)}]
 
     # Vamos al ciclo de inyeccion, inyectamos el bit flip y y si es IMEM/DMEM, leemos el valor inyectado para comparacion posterior
+    set t_pre_start [clock microseconds]
     goto_cycle $inj_cycle
+    set t_inj_start [clock microseconds]
     inject_seu $wpath $bit
     set val_inj ""
     if {$block eq "IMEM" || $block eq "DMEM"} {
         set val_inj [get_value -radix hex $wpath]
     }
+    set t_post_start [clock microseconds]
 
     # Medicion de latencia hasta primer evento de deteccion/correccion HW
     set detect_latency -1
@@ -325,6 +339,12 @@ for {set r 0} {$r < $num_runs} {incr r} {
         $timeout_cycles > $cur_c} {
         run [expr {($timeout_cycles - $cur_c) * 10}] ns
     }
+
+    set t_post_end     [clock microseconds]
+    set t_pre_inj_us   [expr {$t_inj_start  - $t_pre_start}]
+    set t_inj_us       [expr {$t_post_start - $t_inj_start}]
+    set t_post_inj_us  [expr {$t_post_end   - $t_post_start}]
+    set t_ej_faulty_us [expr {$t_post_end   - $t_pre_start}]
 
     # Oraculos finales; f(inal)_var
     set f_done   [get_value -radix unsigned /tb_fi_soc/done_flag]
@@ -381,17 +401,23 @@ for {set r 0} {$r < $num_runs} {incr r} {
 
     set wall_ms [expr {[clock milliseconds] - $t_run_start}]
     lappend list_wall $wall_ms
+    lappend list_t_faulty_ms [expr {$t_ej_faulty_us / 1000.0}]
+    lappend list_t_pre_ms    [expr {$t_pre_inj_us / 1000.0}]
+    lappend list_t_inj_us    $t_inj_us
+    lappend list_t_post_ms   [expr {$t_post_inj_us / 1000.0}]
+    lappend list_t_over_ms   [expr {($t_ej_faulty_us - $g_ej_us) / 1000.0}]
     if {$f_done == 1 && $f_trap == 0} { lappend list_dcyc $delta_cycles }
     if {$detect_latency >= 0} {
         lappend list_detect $detect_latency
         if {[info exists det_cnt($det_src)]} { incr det_cnt($det_src) } else { set det_cnt($det_src) 1 }
     }
-    if {$trap_latency >= 0} { lappend list_trap $trap_latency }
+    if {$trap_latency >= 0} { lappend list_trap $trap_latency } 
 
     puts $csv_fp [join [list \
         $run_id $cfg_tmr $cfg_ecc $base_seed $block $domain $tlabel $bit $inj_cycle \
         $outcome $uart_match $regs_phys_match $pc_match $f_cause $scrubbed $det_src \
-        $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms] ","]
+        $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms \
+        $g_ej_us $t_pre_inj_us $t_inj_us $t_post_inj_us $t_ej_faulty_us] ","]
     flush $csv_fp
 
     puts [format {  [%3d/%3d] %-7s %-18s b=%2d @%5d -> %-12s det=%-8s(%5d) dCyc=%+4d trap=%5d %4dms} \
@@ -430,10 +456,16 @@ if {[array size det_cnt] == 0} {
 }
 
 puts "\nMetricas temporales:"
-print_stat "wall_ms (corrida)"      $list_wall   "ms"
-print_stat "delta_cycles (done=1)"  $list_dcyc   "cyc"
-print_stat "detect_latency"         $list_detect "cyc"
-print_stat "trap_latency"           $list_trap   "cyc"
+puts [format {  %-22s        %8.2f ms  (Golden Run sin inyeccion)} "t_ej (Golden)" $g_ej_ms]
+print_stat "t_ej_faulty"            $list_t_faulty_ms "ms"
+print_stat "  |- t_pre_inj"         $list_t_pre_ms    "ms"
+print_stat "  |- t_inj (Tcl)"       $list_t_inj_us    "us"
+print_stat "  |- t_post_inj"        $list_t_post_ms   "ms"
+print_stat "overhead (faulty-ej)"   $list_t_over_ms   "ms"
+print_stat "wall_ms (corrida)"      $list_wall        "ms"
+print_stat "delta_cycles (done=1)"  $list_dcyc        "cyc"
+print_stat "detect_latency"         $list_detect      "cyc"
+print_stat "trap_latency"           $list_trap        "cyc"
 puts "CSV guardado en: $out_csv"
 
 exit 0

@@ -72,17 +72,19 @@ module tb_fi_soc #(
   reg  [31:0] warmup_cycle;
   reg  [31:0] trap_cycle;
   reg  [31:0] sp_min;
+  reg  [31:0] reg_used_mask;
   wire [31:0] sp_cur = uut.cpu.cpuregs[2][31:0];
   wire        done_flag = (leds == 15'h7FFF) && !trap;
   wire        trap_flag = trap;
 
   always @(posedge clk) begin
     if (!resetn) begin
-      cycle_cnt    <= 32'd0;
-      warmup_done  <= 1'b0;
-      warmup_cycle <= 32'd0;
-      trap_cycle   <= 32'd0;
-      sp_min       <= uut.DMEM_END;
+      cycle_cnt     <= 32'd0;
+      warmup_done   <= 1'b0;
+      warmup_cycle  <= 32'd0;
+      trap_cycle    <= 32'd0;
+      sp_min        <= uut.DMEM_END;
+      reg_used_mask <= 32'd0;
     end else begin
       cycle_cnt <= cycle_cnt + 32'd1;
       if (!warmup_done && (leds == 15'h0001)) begin
@@ -94,6 +96,12 @@ module tb_fi_soc #(
       end
       if (trap && (trap_cycle == 32'd0)) begin
         trap_cycle <= cycle_cnt;
+      end
+      if (warmup_done && !done_flag) begin
+        reg_used_mask <= reg_used_mask
+            | (uut.cpu.cpuregs_cpu_wen ? (32'd1 << uut.cpu.latched_rd) : 32'd0)
+            | (uut.cpu.reg_uses_rs1    ? (32'd1 << uut.cpu.decoded_rs1) : 32'd0)
+            | (uut.cpu.reg_uses_rs2    ? (32'd1 << uut.cpu.decoded_rs2) : 32'd0);
       end
     end
   end
@@ -181,6 +189,7 @@ module tb_fi_soc #(
 
   // Modo de prueba directa (golden run) sin script TCL: +STANDALONE
   integer idx;
+  integer reg_used_cnt;
   reg     standalone_en;
   initial begin
     standalone_en = 1'b0;
@@ -195,6 +204,10 @@ module tb_fi_soc #(
                warmup_cycle, cycle_cnt);
       $display("  final_pc=0x%08h uart_len=%0d sp_min=0x%08h (stack=%0d B)", uut.cpu.reg_pc,
                uart_len, sp_min, uut.DMEM_END - sp_min);
+      reg_used_cnt = 0;
+      for (idx = 1; idx < 32; idx = idx + 1)
+      if (reg_used_mask[idx]) reg_used_cnt = reg_used_cnt + 1;
+      $display("  cpuregs_used=%0d/31 (mask=0x%08h)", reg_used_cnt, reg_used_mask);
       $write("  uart_text=\"");
       for (idx = 0; idx < uart_len && idx < 64; idx = idx + 1) begin
         if (uart_bytes[8*idx+:8] >= 8'h20 && uart_bytes[8*idx+:8] <= 8'h7E)

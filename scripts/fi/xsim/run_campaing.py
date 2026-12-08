@@ -54,15 +54,17 @@ def parse_configs(raw_configs):
     return pairs
 
 def print_summary(results):
-    print("\n" + "=" * 92)
+    print("\n" + "=" * 108)
     print("TABLA COMPARATIVA DE ABLACIÓN (Travessini — 1-SEU XSim)")
-    print("=" * 92)
-    hdr = f"{'Config':<11} {'N':>4} {'No_Effect':>10} {'Latent':>10} {'Wrong_Res':>10} {'Timed_Out':>10} {'Exception':>10} {'Det(cyc)':>10} {'Wall(ms)':>9}"
+    print("=" * 108)
+    hdr = (f"{'Config':<11} {'N':>4} {'No_Effect':>10} {'Latent':>10} {'Wrong_Res':>10} "
+           f"{'Timed_Out':>10} {'Exception':>10} {'Det(cyc)':>9} {'t_ej(ms)':>9} {'t_flt(ms)':>10}")
     print(hdr)
-    print("-" * 92)
+    print("-" * 108)
     for tmr, ecc, csv_path in results:
         counts = {c: 0 for c in CATEGORIES}
-        det_vals, wall_vals = [], []
+        det_vals, flt_vals = [], []
+        golden_ms = None
         with csv_path.open("r", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
         n = len(rows)
@@ -71,16 +73,22 @@ def print_summary(results):
             d = int(r["detect_latency"])
             if d >= 0:
                 det_vals.append(d)
-            wall_vals.append(int(r["wall_ms"]))
+            if r.get("t_ej_faulty_us"):
+                flt_vals.append(int(r["t_ej_faulty_us"]) / 1000.0)
+            else:
+                flt_vals.append(float(r["wall_ms"]))
+            if golden_ms is None and r.get("golden_us"):
+                golden_ms = int(r["golden_us"]) / 1000.0
         det_str = f"{sum(det_vals)/len(det_vals):.1f}" if det_vals else "-"
-        wall_str = f"{sum(wall_vals)/len(wall_vals):.0f}" if wall_vals else "-"
+        ej_str  = f"{golden_ms:.1f}" if golden_ms is not None else "-"
+        flt_str = f"{sum(flt_vals)/len(flt_vals):.1f}" if flt_vals else "-"
         pct = lambda c: f"{counts[c]:2d}({100*counts[c]/n:4.1f}%)" if n else "-"
         print(
             f"TMR={tmr} ECC={ecc} {n:>4d} "
             f"{pct('No_Effect'):>10} {pct('Latent'):>10} {pct('Wrong_Result'):>10} "
-            f"{pct('Timed_Out'):>10} {pct('Exception'):>10} {det_str:>10} {wall_str:>9}"
+            f"{pct('Timed_Out'):>10} {pct('Exception'):>10} {det_str:>9} {ej_str:>9} {flt_str:>10}"
         )
-    print("=" * 92)
+    print("=" * 108)
 
 def main():
     # Argumentos de línea de comandos
