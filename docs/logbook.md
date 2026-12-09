@@ -587,3 +587,37 @@ Construir un flujo ligero, autocontenido y reproducible de inyección externa de
 - **Latencias y dominancia de `Latent` (`71–77 %`):** en `(1,1)`, `55` de los `72` `Latent` (`76.4 %`) corresponden a BRAM vacía (`vec_sum` ocupa `166/2048 = 8.1 %` de IMEM y `~904/2048 = 44.1 %` de DMEM), `10` a palabras ya leídas/código muerto y `7` a `cpuregs` sin usar. El contraste entre **TMR instantáneo (`0` ciclos)** y **ECC reactivo por demanda** (`4,325.5` ciclos medios en IMEM, `8,371.5` en DMEM y hasta `42,065` en `cpuregs`) motiva como trabajo futuro un ***background scrubber* hardware con TMR selectivo en su FSM** para evitar la acumulación temporal de SBEs hacia `DBE` en misiones espaciales largas.
 - **Verificación ejecutada:** campañas completas `4 × 100` en Vivado XSim v2025.2 (`652.53 s` totales, `+13.0 %` en `wall_ms` de `(0,0)` a `(1,1)`, `trap_latency` `n=0`).
 - **Pendiente:** commit de [`docs/logbook.md`](./logbook.md) y [`docs/arch/xsim-fi-campaign.drawio`](./arch/xsim-fi-campaign.drawio), síntesis/placa tras `ENABLE_MEM_ECC` y eventual fusión de `feature/fi-xsim` cuando el usuario lo indique.
+
+---
+
+## [2026-12-09] — Prioridades P0 y P1 en XSim: ventana activa de memoria (`.elf` + pila real), perfilado de `cpuregs` y métricas temporales (`feature/fi-xsim`)
+
+### Objetivo
+Responder a las prioridades **P0** y **P1** planteadas para la campaña de inyección en Vivado XSim: (P0) acotar el muestreo en IMEM/DMEM a las palabras realmente utilizadas por cada aplicación (secciones `ALLOC` del `.elf` más el uso dinámico real de pila `sp_min.._estack`) manteniendo comparabilidad A/B frente a BRAM completa, y (P1) instrumentar los tiempos *wall-clock* y de reloj RTL (`t_ej`, `t_ej_faulty`, desglose `t_pre_inj`/`t_inj`/`t_post_inj` y `overhead`) como línea base para los *checkpoints* (P2).
+
+### Cambios implementados
+- **Extractor automático de rangos ELF ([`gen_mem_ranges.py`](../scripts/fi/gen_mem_ranges.py)):** parsea `riscv64-unknown-elf-objdump -h` filtrando secciones `ALLOC` con tamaño `> 0` (`.text`, `.rodata*`, `.data`, `.bss`) y las mapea por VMA a índices de palabra inclusivos en IMEM y DMEM (`mem_ranges_<app>.tsv`), con geometría parametrizable (`--imem-words`, `--dmem-base`, `--dmem-words`) de cara a *benchmarks* mayores como CoreMark.
+- **Monitores pasivos en Golden Run ([`tb_fi_soc.v`](../tb/tb_fi_soc.v)):** registro síncrono `sp_min` sobre `uut.cpu.cpuregs[2][31:0]` (corte sistemático válido en `ECC=0/1`, acotado a `warmup_done && !done_flag` y `[DMEM_BASE..DMEM_END)`) para medir el uso real de pila sin coste de simulación, y máscara `reg_used_mask[31:0]` (`cpuregs_cpu_wen`, `reg_uses_rs1`, `reg_uses_rs2`) solo para perfilado de ocupación arquitectónica de `x1..x31`.
+- **Orquestador y motor XSim ([`run_campaing.py`](../scripts/fi/xsim/run_campaing.py), [`run_xsim_fi.tcl`](../scripts/fi/xsim/run_xsim_fi.tcl)):**
+  - Flag `--mem-scope active|full` (por defecto `active`) con deduplicación en listas planas ordenadas para muestreo uniforme sobre secciones estáticas y pila dinámica.
+  - Cronometraje en microsegundos (`[clock microseconds]`) de `t_ej` (Golden Run), `t_pre_inj`, `t_inj` (Tcl puro), `t_post_inj`, `t_ej_faulty` y `overhead = t_ej_faulty - t_ej`, exportados en CSV de `28` columnas (`golden_us`, `t_pre_inj_us`, `t_inj_us`, `t_post_inj_us`, `t_ej_faulty_us`, `golden_cycles`, `overhead_us`) y resumidos en la tabla final (`t_ej(ms)` vs. `t_flt(ms)`).
+  - Revisión y limpieza final: corrección de línea duplicada al escribir filas del CSV de `28` columnas en `run_xsim_fi.tcl`, eliminación de contadores duplicados y documentación de los 4 archivos modificados.
+
+### Resultados A/B en Vivado XSim (`vec_sum`, `N = 100` por caso, `seed = 42`, `800` corridas)
+Ventana activa medida en `vec_sum`: **IMEM `167/2048` (`8.2 %`, `[0..166]`)**, **DMEM `904/2048` (`44.1 %`: `.bss [0..899]` + pila real `[2044..2047]`, `sp_min = 0x00003ff0`, `16 B`)** y **`cpuregs` activos `9/31` (`29.0 %`, `mask = 0x0001fd02`)**.
+
+| Config `(TMR, ECC)` | Modo | `No_Effect` | `Latent` | `Wrong_Res` | `Timed_Out` | `Exc.` | **Dañinos** | Scrubbed BRAM | `t_ej` (ms) | `t_faulty` avg (ms) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | ---: | ---: |
+| **`(0, 0)`** | `full` | `15 %` | `77 %` | `7 %` | `1 %` | `0 %` | **`8 %`** | `0` | `1482.9` | `1588.7` |
+| **`(0, 0)`** | `active` | `16 %` | `58 %` | `19 %` | `2 %` | `5 %` | **`26 %`** | `0` | `1433.5` | `1539.0` |
+| **`(1, 0)`** | `active` | `17 %` | `55 %` | `20 %` | `3 %` | `5 %` | **`28 %`** | `0` | `1562.1` | `1660.7` |
+| **`(0, 1)`** | `active` | `47 %` | `51 %` | `2 %` | `0 %` | `0 %` | **`2 %`** | `25` (`12+13`) | `1495.8` | `1651.7` |
+| **`(1, 1)`** | `full` | `28 %` | `72 %` | `0 %` | `0 %` | `0 %` | **`0 %`** | `6` (`2+4`) | `1622.3` | `1700.6` |
+| **`(1, 1)`** | `active` | **`48 %`** | **`52 %`** | **`0 %`** | **`0 %`** | **`0 %`** | **`0 %`** | **`25` (`12+13`)** | `1740.3` | `1750.1` |
+
+### Hallazgos clave y conclusiones
+- **Validación P0 (`100 %` en ventana activa):** en `ablation_active`, `42/42` impactos de IMEM cayeron en `[0..155] ⊂ [0..166]` y `34/34` de DMEM en `[86..875] ⊂ [0..899] ∪ [2044..2047]`, manteniendo idénticas las `24` corridas de `CPU_SOC` respecto a `full`. Acotar la memoria triplica la exposición real en el diseño sin proteger (`8 % → 26 %` dañinos) y multiplica por `4.2×` los saneamientos ECC efectivos (`6 → 25`), con **`0 %` de fallos dañinos** en `(1,1)`.
+- **Anatomía del `52 %` de `Latent` residual en `(1,1) active`:** ya sin sesgo de BRAM vacía, los `52` latentes se reparten en `30` de IMEM (`12` en `_trap_vector`, `3` en `_start`, `7` en `_reset_init` y `8` en código frío/ya pasado), `15` de DMEM (`15/15` inyectados tras la última lectura del elemento) y `7` de `CPU_SOC` (`7/7` en registros `cpuregs` inactivos con bit `0` en `0x0001fd02`). Que `_trap_vector` acumule el `23 %` de todos los latentes refuerza la motivación de estudiar un *background scrubber* hardware en ciclos ociosos de `bram_ecc.v`.
+- **Línea base P1 para *checkpoints* (P2):** en `(1,1) active`, `t_pre_inj` consume **`1063.8 ms` medios (`60.8 %` de cada corrida)** frente a solo **`1.62 ms` (`< 0.1 %`)** de `t_inj` puro en Tcl y `684.7 ms` de `t_post_inj`, confirmando que re-simular desde ciclo `0` hasta `inj_cycle` es el cuello de botella dominante.
+- **Verificación ejecutada:** campañas A/B `2 × 4 × 100` en Vivado XSim v2025.2 (`linux-workstation`), más `make lint` (`Verilator 5.054`), `iverilog -g2001`, `py_compile` y verificación de `28` columnas CSV/`info complete` tras la limpieza final.
+- **Pendiente:** prueba corta en XSim tras el fix del CSV de `28` columnas, commit de esta ronda en `feature/fi-xsim`, e implementación de **P2 (*checkpoints/snapshots*)** y **P3 (CoreMark)**.
