@@ -56,3 +56,6 @@ sw/**/*.lst
 # Resultados de experimentos versionados (permitir logs dentro de results/)
 # ==============================================================================
 !results/**/*.log
+
+scripts/fi/xsim/__pycache__/
+scripts/fi/__pycache__/
