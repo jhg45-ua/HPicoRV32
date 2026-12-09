@@ -26,6 +26,8 @@ LDS         := boot/sections.ld
 COMMON_HDRS := $(wildcard common/*.h)
 APP_SRCS    := $(wildcard apps/$(APP)/*.c)
 APP_HDRS    := $(wildcard apps/$(APP)/*.h)
+APP_MK      := $(wildcard apps/$(APP)/app.mk)
+-include $(APP_MK)
 MAKEHEX     := common/makehex.py
 
 ifeq ($(APP_SRCS),)
@@ -47,7 +49,7 @@ $(CFG_FILE): force_cfg | $(BUILD_DIR)
 	@rm -f $@.tmp
 
 # Firmware autónomo Harvard (código + .rodata en IMEM, datos + pila en DMEM)
-$(BUILD_DIR)/$(APP).elf: $(CRT0) $(APP_SRCS) $(APP_HDRS) $(COMMON_HDRS) $(LDS) $(CFG_FILE) | $(BUILD_DIR)
+$(BUILD_DIR)/$(APP).elf: $(CRT0) $(APP_SRCS) $(APP_HDRS) $(APP_MK) $(COMMON_HDRS) $(LDS) $(CFG_FILE) | $(BUILD_DIR)
 	$(TOOLCHAIN)gcc $(CFLAGS) $(CRT0) $(APP_SRCS) \
 		$(LDFLAGS),-Map,$(BUILD_DIR)/$(APP).map $(LIBS) -o $@
 	@$(TOOLCHAIN)size $@

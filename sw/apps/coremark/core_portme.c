@@ -7,6 +7,14 @@
 #include "coremark.h"
 #include "../../common/io.h"
 
+#ifdef SIM_FAST
+#define UART_DIV       14u
+#define UART_FLUSH_DLY 64u
+#else
+#define UART_DIV       868u
+#define UART_FLUSH_DLY 3000u
+#endif
+
 /* 1. Semillas volátiles exigidas por core_util.c cuando SEED_METHOD == SEED_VOLATILE */
 #if VALIDATION_RUN
 volatile ee_s32 seed1_volatile = 0x3415;
