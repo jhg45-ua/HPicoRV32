@@ -503,8 +503,51 @@ module tb_fi_soc #(
   endtask
 
   // Restaura memorias ($readmemh) + todos los FFs en el mismo orden exacto
-  task load_snapshots;
+  task load_snapshot;
+    input [7:0] slot;
+    integer        snap_fd;
+    integer        snap_rc;
+    integer        snap_i;
+    reg     [31:0] snap_tmp32;
+    reg            snap_err;
 
+    begin
+      snap_ok  = 1'b0;
+      snap_err = 1'b0;
+      build_snap_paths(slot);
+
+      snap_fd = $fopen(snap_fn_ff, "r");
+      if (snap_fd == 0) begin
+        $display("ERROR [SNAP]: no se pudo abrir %0s para lectura", snap_fn_ff);
+      end else begin
+        // 1. Memorias físicas y banco de registros
+        $readmemh(snap_fn_imem, uut.imem.u_bram.mem);
+        $readmemh(snap_fn_dmem, uut.dmem.u_bram.mem);
+        $readmemh(snap_fn_regs, uut.cpu.cpuregs);
+
+        // 2. Flip-flops escalares (misma macro SNAP_FF_LIST -> orden 100% idéntico)
+        `define SNAP_ITEM(
+            sig) snap_rc = $fscanf(snap_fd, "%b\n", sig); if (snap_rc != 1) snap_err = 1'b1;
+        `SNAP_FF_LIST
+        `undef SNAP_ITEM
+        for (snap_i = 0; snap_i < 16; snap_i = snap_i + 1) begin
+          snap_rc = $fscanf(snap_fd, "%b\n", snap_tmp32);
+          if (snap_rc != 1) snap_err = 1'b1;
+          uart_bytes[32*snap_i+:32] = snap_tmp32;
+        end
+        $fclose(snap_fd);
+        snap_ok = !snap_err;
+      end
+    end
   endtask
+
+  // Disparadores por flanco para que XSim Tcl invoque save/load con set_value
+  always @(posedge snap_save_trig) begin
+    save_snapshot(snap_slot);
+  end
+
+  always @(posedge snap_load_trig) begin
+    load_snapshot(snap_slot);
+  end
 
 endmodule
