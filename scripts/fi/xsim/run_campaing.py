@@ -4,6 +4,7 @@ Uso:
   python3 scripts/fi/xsim/run_campaing.py --runs 100 --seed 42
   python3 scripts/fi/xsim/run_campaing.py --runs 5 --configs 0,0 1,1
   python3 scripts/fi/xsim/run_campaing.py --runs 100 --seed 42 --mem-scope active|full
+  python3 scripts/fi/xsim/run_campaing.py --runs 100 --seed 42 --checkpoints 2 -o results/xsim/ablation_n100
 """
 
 import argparse
@@ -108,7 +109,7 @@ def main():
     ap.add_argument("--mem-scope", choices=("active", "full"), default="active",
                     help="Ventana de inyección en BRAM: active (.elf + pila) o full (toda la BRAM) (def: active)")
     ap.add_argument("-k", "--checkpoints", type=int, default=2,
-                help="Tramos de checkpoint: 0/1=off, 2=mitades (C/2), N=N tramos (def: 2)")
+                    help="Tramos de checkpoint: 0/1=off, 2=mitades (C/2), N=N tramos (def: 2)")
     args = ap.parse_args()
 
     configs = parse_configs(args.configs)
@@ -176,6 +177,7 @@ def main():
             # Controla la ventana de muestreo en BRAM (active = .elf + pila; full = toda la BRAM)
             "FI_MEM_SCOPE": args.mem_scope,
             "FI_MEM_RANGES": str(mem_ranges_path),
+            # P2.2: número de tramos para snapshots previos a inj_cycle (0/1=off)
             "FI_CHECKPOINTS": str(args.checkpoints),
         })
         if csv_path.exists():

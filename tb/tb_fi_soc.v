@@ -18,7 +18,9 @@
 `define DEF_ENABLE_MEM_ECC `DEF_ENABLE_REG_ECC
 `endif
 
-// Lista única de FFs escalares del SoC + TB (patrón X-macro: mismo orden en save y load)
+// Lista única de FFs escalares del SoC + TB (patrón X-macro: mismo orden en save y load).
+// Incluye u_bram.rdata (salida síncrona de BRAM), alu_out_q, instr_getq..instr_timer
+// (evita propagación de X en instr_trap en simuladores de 4 estados) y sp_min/reg_used_mask.
 `define SNAP_FF_LIST \
   /* 1. CPU: réplicas TMR (existen fuera de generate aunque ENABLE_TMR=0) */ \
   `SNAP_ITEM(uut.cpu.reg_pc_r0) \
@@ -260,7 +262,8 @@ module tb_fi_soc #(
       .ser_rx(ser_rx)
   );
 
-  // Secuencia de reset inicial (5 ciclos en bajo; luego soc añade 63 ciclos de POR)
+  // Secuencia de reset inicial (5 ciclos en bajo; suelta resetn en negedge clk t=50 ns
+  // para evitar carreras de tiempo cero entre soc.reset_cnt y tb.cycle_cnt)
   initial begin
     resetn = 1'b0;
     repeat (5) @(posedge clk);
@@ -487,14 +490,15 @@ module tb_fi_soc #(
       $writememh(snap_fn_dmem, uut.dmem.u_bram.mem);
       $writememh(snap_fn_regs, uut.cpu.cpuregs);
 
-      // 2. Flip-flops escalares del SoC + testbench
+      // 2. Flip-flops escalares del SoC + testbench en binario 4-estados (%b):
+      //    preserva 0/1/x/z bit a bit sin contaminar nibbles enteros como %h
       snap_fd = $fopen(snap_fn_ff, "w");
       if (snap_fd == 0) begin
         $display("ERROR [SNAP]: no se pudo crear %0s (existe la carpeta snaps/?)", snap_fn_ff);
       end else begin
-        `define SNAP_ITEM(sig) $fwrite(snap_fd, "%b\n", sig);
+`define SNAP_ITEM(sig) $fwrite(snap_fd, "%b\n", sig);
         `SNAP_FF_LIST
-        `undef SNAP_ITEM
+`undef SNAP_ITEM
         // Buffer UART (512b) troceado en 16 palabras de 32b para líneas cortas y seguras
         for (snap_i = 0; snap_i < 16; snap_i = snap_i + 1) begin
           $fwrite(snap_fd, "%b\n", uart_bytes[32*snap_i+:32]);
@@ -529,10 +533,11 @@ module tb_fi_soc #(
         $readmemh(snap_fn_regs, uut.cpu.cpuregs);
 
         // 2. Flip-flops escalares (misma macro SNAP_FF_LIST -> orden 100% idéntico)
-        `define SNAP_ITEM(
-            s) snap_rc = $fscanf(snap_fd, "%b\n", s); if (snap_rc != 1) snap_err = 1'b1;
+`define SNAP_ITEM(s) \
+  snap_rc = $fscanf(snap_fd, "%b\n", s); \
+  if (snap_rc != 1) snap_err = 1'b1;
         `SNAP_FF_LIST
-        `undef SNAP_ITEM
+`undef SNAP_ITEM
         for (snap_i = 0; snap_i < 16; snap_i = snap_i + 1) begin
           snap_rc = $fscanf(snap_fd, "%b\n", snap_tmp32);
           if (snap_rc != 1) snap_err = 1'b1;
@@ -544,7 +549,9 @@ module tb_fi_soc #(
     end
   endtask
 
-  // Disparadores por flanco para que XSim Tcl invoque save/load con set_value
+  // Disparadores por flanco para que XSim Tcl invoque save/load con set_value.
+  // load_snapshot usa '=' fuera de flanco (t=57 ns) para que la lógica combinacional
+  // se reevalúe por completo antes del siguiente posedge clk (t=65 ns).
   always @(posedge snap_save_trig) begin
     save_snapshot(snap_slot);
   end

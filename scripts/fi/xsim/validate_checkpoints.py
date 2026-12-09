@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Valida P2.2: compara resultados de campaña XSim desde ciclo 0 vs. checkpoints.
 
 Ejecuta dos campañas idénticas (misma semilla, N y configs):
@@ -5,6 +6,9 @@ Ejecuta dos campañas idénticas (misma semilla, N y configs):
   - Ckpt: --checkpoints K (segunda mitad / tramos desde snapshot)
 y verifica coincidencia exacta en todas las columnas deterministas del CSV,
 asegurando al menos 10 casos arrancados desde snapshot.
+
+Uso:
+  python3 scripts/fi/xsim/validate_checkpoints.py --runs 25 --seed 42 --configs 1,1 0,0 --checkpoints 2
 """
 
 import argparse
@@ -27,6 +31,7 @@ CHECK_COLS = (
 
 
 def run_launcher(runs, seed, app, configs, checkpoints, out_dir, skip_build):
+    """Ejecuta run_campaing.py con el modo de checkpoints y carpeta indicados."""
     cmd = [
         sys.executable, str(LAUNCHER),
         "--runs", str(runs),
@@ -43,11 +48,13 @@ def run_launcher(runs, seed, app, configs, checkpoints, out_dir, skip_build):
 
 
 def load_csv(path: Path):
+    """Carga todas las filas de un CSV de campaña como lista de diccionarios."""
     with path.open("r", encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f))
 
 
 def compare_pair(cfg: str, base_csv: Path, ckpt_csv: Path, min_cases: int):
+    """Compara bit a bit la campaña base (ciclo 0) frente a checkpoints y reporta speedup."""
     base_rows = load_csv(base_csv)
     ckpt_rows = load_csv(ckpt_csv)
     if len(base_rows) != len(ckpt_rows):
@@ -115,6 +122,8 @@ def main():
     base_dir = VAL_DIR / "base"
     ckpt_dir = VAL_DIR / f"ckpt{args.checkpoints}"
 
+    # El RNG de Tcl (srand(seed)) no depende de FI_CHECKPOINTS, por lo que ambas
+    # pasadas sortean exactamente los mismos (block, target, bit, inj_cycle)
     run_launcher(args.runs, args.seed, args.app, args.configs, 0, base_dir, args.skip_build)
     # La 2ª pasada siempre reutiliza los binarios ya elaborados en la 1ª
     run_launcher(args.runs, args.seed, args.app, args.configs, args.checkpoints, ckpt_dir, True)

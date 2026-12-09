@@ -621,3 +621,35 @@ Ventana activa medida en `vec_sum`: **IMEM `167/2048` (`8.2 %`, `[0..166]`)**, *
 - **Línea base P1 para *checkpoints* (P2):** en `(1,1) active`, `t_pre_inj` consume **`1063.8 ms` medios (`60.8 %` de cada corrida)** frente a solo **`1.62 ms` (`< 0.1 %`)** de `t_inj` puro en Tcl y `684.7 ms` de `t_post_inj`, confirmando que re-simular desde ciclo `0` hasta `inj_cycle` es el cuello de botella dominante.
 - **Verificación ejecutada:** campañas A/B `2 × 4 × 100` en Vivado XSim v2025.2 (`linux-workstation`), más `make lint` (`Verilator 5.054`), `iverilog -g2001`, `py_compile` y verificación de `28` columnas CSV/`info complete` tras la limpieza final.
 - **Pendiente:** prueba corta en XSim tras el fix del CSV de `28` columnas, commit de esta ronda en `feature/fi-xsim`, e implementación de **P2 (*checkpoints/snapshots*)** y **P3 (CoreMark)**.
+
+---
+
+## [2026-12-09] — Prioridad P2 en XSim: *snapshots* RTL completos, *checkpoints* en N tramos y validación bit a bit (`feature/fi-xsim`)
+
+### Objetivo
+Implementar en **Vivado XSim v2025.2** (sin soporte nativo de *checkpoint/restore* como Questa ni modificaciones en `rtl/`) un mecanismo completo de guardado y restauración del estado secuencial del SoC (**P2.1**), integrarlo en el orquestador de campañas dividiendo la ventana activa en `2` mitades o `N` tramos (**P2.2**) para ahorrar la re-simulación previa a `inj_cycle`, validar equivalencia **bit a bit** frente a ejecuciones desde ciclo `0` con al menos `10` casos de prueba y habilitar el versionado de resultados en `results/` en [`.gitignore`](../.gitignore).
+
+### Cambios implementados
+- **Versionado de resultados ([`.gitignore`](../.gitignore)):** adición de la excepción `!results/**/*.log` manteniendo `build/` (y los *snapshots* temporales en `build/xsim/snaps/`) fuera del repositorio y a salvo de `make clean`.
+- ***Snapshots* RTL completos y autotest ([`tb_fi_soc.v`](../tb/tb_fi_soc.v)):**
+  - Volcado y restauración de memorias (`IMEM`, `DMEM`, `cpuregs` de `39b`/`32b` vía `$writememh`/`$readmemh`) y de todos los flip-flops escalares del SoC mediante la X-macro única `SNAP_FF_LIST` en binario 4-estados (`%b`, preservando `0/1/x/z` bit a bit): réplicas TMR, datapath/ALU (`alu_out_q`), interfaz de memoria, decodificador completo (incluidos `instr_getq..instr_timer`), CSRs/traps, controladores BRAM junto con el registro síncrono de salida `u_bram.rdata`, `simpleuart`, `uart_fatal_tx` y estado del *testbench* (`cycle_cnt`, `warmup_*`, `trap_cycle`, `sp_min`, `reg_used_mask` y receptor UART con `uart_bytes` en `16 × 32b`).
+  - Puertos de disparo `snap_slot`, `snap_save_trig`, `snap_load_trig` y `snap_ok` controlados desde Tcl en fase exacta (`t = 57..58 ns`), corrección de la *race condition* del *reset* inicial liberando `resetn = 1'b1` tras `@(negedge clk)` (`t = 50 ns`) en lugar de sobre `@(posedge clk)`, y autotest integrado `+TEST_SNAP=1`.
+- **Orquestación de *checkpoints* en `N` tramos ([`run_xsim_fi.tcl`](../scripts/fi/xsim/run_xsim_fi.tcl), [`run_campaing.py`](../scripts/fi/xsim/run_campaing.py)):**
+  - Parámetros `FI_CHECKPOINTS` / `--checkpoints` (`0/1` = desactivado desde ciclo `0`, `2` = corte en `C/2`, `N` = `N` tramos con `N-1` *snapshots*), generando todos los *snapshots* limpios en una sola pasada continua tras el *Golden Run* (`t_snap_gen`) y cargando en cada corrida el *slot* más cercano `≤ inj_cycle` (`setup_stop_triggers` armado tras restaurar).
+  - Ampliación del CSV a `29` columnas añadiendo `snap_slot` (`-1` si arranca desde `0`, `0..N-2` si usa *snapshot*) y reporte en consola de `t_snap_gen`.
+- **Validador automatizado ([`validate_checkpoints.py`](../scripts/fi/xsim/validate_checkpoints.py)):** ejecuta campañas pareadas `--checkpoints 0` vs. `--checkpoints K` con la misma semilla y comprueba coincidencia exacta en las `16` columnas deterministas del CSV, exigiendo `≥ 10` casos desde *snapshot*.
+
+### Resultados de validación (P2.1 en Icarus y P2.2 en Vivado XSim)
+- **Autotest unitario `+TEST_SNAP=1` (`vec_sum`, `SIM_FAST=1`, `TMR=1`, `ECC=1`, Icarus Verilog):** **`PASS`** (`0` diferencias bit a bit en `> 81,000` bits tras borrar a `0` `IMEM`, `DMEM` y `cpuregs` antes de cargar en `C/2 = 47281`): `warmup=20912`, `cycle_cnt=73650`, `cpu_count_cycle=73587`, `reg_pc`, `UART`, `sp_min`, `reg_used_mask`, `31 × 39b cpuregs` y `2048 × 39b DMEM` idénticos.
+- **Validación bit a bit en Vivado XSim v2025.2 (`validate_checkpoints.py --runs 25 --seed 42 --configs 1,1 0,0 --checkpoints 2`, `mem=active`, corte `C/2 = 47280`):**
+
+| Config `(TMR, ECC)` | Casos desde *snapshot* | Diffs bit a bit | `t_snap_gen` | `t_faulty` 2ª mitad (`Base -> Ckpt`) | `t_faulty` global (`N=25`) | `overhead` medio | Tiempo total (`Base -> Ckpt`) |
+| :---: | :---: | :---: | ---: | :---: | :---: | ---: | :---: |
+| **`(1, 1)` Completo** | **`12 / 12`** (`CPU_SOC`, `IMEM`, `DMEM`) | **`0`** | `1270.8 ms` | `1991.9 -> 820.2 ms` (**`2.43×`**) | `1997.4 -> 1432.9 ms` (**`1.39×`**) | `-420.6 ms` | `52.14 s -> 39.26 s` |
+| **`(0, 0)` Base** | **`12 / 12`** (`Wrong_Result`, `Exception`, etc.) | **`0`** | `1057.4 ms` | `1596.5 -> 644.9 ms` (**`2.48×`**) | `1651.0 -> 1189.5 ms` (**`1.39×`**) | `-312.8 ms` | `43.19 s -> 32.60 s` |
+
+### Hallazgos clave y conclusiones
+- **Cierre de equivalencia en 4 estados:** liberar `resetn` sobre `@(posedge clk)` provocaba una carrera de `1` ciclo entre `soc.reset_cnt` y `tb.cycle_cnt` (`warmup=20911` vs `20912`), eliminada al esperar a `@(negedge clk)` (`t = 50 ns`). La captura de `u_bram.rdata`, `alu_out_q`, `instr_getq..instr_timer` y `sp_min`/`reg_used_mask` garantizó coincidencia exacta incluso en eventos de `imem_sbe`, `dmem_sbe`, `Wrong_Result` y `Exception` (`trap_latency = 4532`, `delta_cycles = -19532` en `(0,0)`).
+- **Ganancia real de rendimiento:** las corridas iniciadas desde `C/2` reducen su tiempo en un **`59–60 %`** (`2.43–2.48×` más rápidas), llevando el `overhead` medio respecto al *Golden Run* a valores negativos (`-420.6 ms` y `-312.8 ms`), con un coste fijo `t_snap_gen` de `~1.06–1.27 s` amortizable a `~11–13 ms`/corrida en campañas de `N = 100`.
+- **Verificación ejecutada:** `+TEST_SNAP=1` en `iverilog -g2001`, prueba `N=5` y validación pareada `validate_checkpoints.py` (`2 × 25` corridas en `(1,1)` y `(0,0)`) en Vivado XSim v2025.2 (`linux-workstation`), más `make lint`, compilación Python y comprobación de `29` columnas CSV tras el pulido final de comentarios.
+- **Pendiente:** commit de documentación y `logbook.md` en `feature/fi-xsim`, campaña oficial `N = 100` en `results/`, prueba con `N > 2` tramos (`--checkpoints 4`) y **P3 (CoreMark)**.

@@ -18,6 +18,8 @@ set num_runs     [get_env FI_NUM_RUNS    100]
 set base_seed    [get_env FI_SEED        42]
 set targets_file [get_env FI_TARGETS     "../fi_targets/targets_tmr${cfg_tmr}_ecc${cfg_ecc}.tsv"]
 set out_csv      [get_env FI_OUT_CSV     "fi_xsim_tmr${cfg_tmr}_ecc${cfg_ecc}.csv"]
+# Checkpoints (P2.2): 0/1 = desactivado (ciclo 0), 2 = mitades (C/2), N = N tramos (N-1 snapshots)
+# snap_table almacena una lista ordenada de pares {ciclo_real slot} generados tras el Golden Run
 set num_tramos   [get_env FI_CHECKPOINTS 2]
 set snap_table   {}
 
@@ -118,7 +120,8 @@ proc save_snap_slot {slot} {
     }
 }
 
-# Reinicia, pasa el reset inicial (50 ns) y restaura snapshot en t=57..58 ns (misma fase que goto_cycle)
+# Reinicia, pasa el reset inicial (50 ns) y restaura snapshot en t=57..58 ns (misma fase que goto_cycle).
+# setup_stop_triggers se arma al final para evitar disparos espurios durante los deltas de carga.
 proc load_snap_slot {slot} {
     restart
     catch {remove_conditions -all}
@@ -134,7 +137,8 @@ proc load_snap_slot {slot} {
     setup_stop_triggers
 }
 
-# Salta a target_cycle cargando el snapshot mas cercano <= target_cycle (o desde ciclo 0)
+# Salta a target_cycle cargando el snapshot mas cercano <= target_cycle (o desde ciclo 0).
+# Devuelve el índice best_slot usado (-1 si arrancó desde ciclo 0).
 proc goto_cycle {target_cycle} {
     global snap_table
     set best_slot -1
@@ -223,7 +227,8 @@ if {$g_done != 1 || $g_trap != 0} {
 set win_len        [expr {$g_cycles - $g_warmup}]
 set timeout_cycles [expr {$g_cycles * 3}]
 
-# Generar N-1 snapshots limpios en una sola pasada continua desde ciclo 0
+# Generar N-1 snapshots limpios en una sola pasada continua desde ciclo 0.
+# Se guarda el valor real leído de cycle_cnt ($real_c) para garantizar coincidencia exacta al restaurar.
 set t_snap_gen_ms 0.0
 if {$num_tramos >= 2} {
     file mkdir snaps
@@ -303,7 +308,7 @@ if {[llength $snap_table] > 0} {
     puts "  Checkpts:  desactivados (arranque desde ciclo 0)"
 }
 
-# 4. Abrir CSV e inicializar contadores y métricas de resumen
+# 4. Abrir CSV (29 columnas: P0/P1 + snap_slot al final) e inicializar contadores de resumen
 set csv_fp [open $out_csv w]
 puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us,golden_cycles,overhead_us,snap_slot"
 
@@ -526,7 +531,8 @@ if {[array size det_cnt] == 0} {
 puts "\nMetricas temporales:"
 puts [format {  %-22s        %8.2f ms  (Golden Run sin inyeccion)} "t_ej (Golden)" $g_ej_ms]
 if {[llength $snap_table] > 0} {
-    puts [format {  %-22s        %8.2f ms  (%d snapshots)} "t_snap_gen" $t_snap_gen_ms [llength $snap_table]]
+    # Coste único de generación de checkpoints al inicio, amortizable entre las N corridas
+    puts [format {  %-22s        %8.2f ms  (%d snapshots, coste unico)} "t_snap_gen" $t_snap_gen_ms [llength $snap_table]]
 }
 print_stat "t_ej_faulty"            $list_t_faulty_ms "ms"
 print_stat "  |- t_pre_inj"         $list_t_pre_ms    "ms"
