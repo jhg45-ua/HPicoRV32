@@ -64,10 +64,12 @@ sim: $(SIM_DEPS)
 	@mkdir -p $(BUILD_DIR)
 ifeq ($(SIM), verilator)
 	verilator --binary $(if $(filter 1,$(TRACE)),--trace,) -j 0 $(VLT_WARN_FLAGS) \
+		-DDEF_IMEM_WORDS=$(IMEM_WORDS) -DDEF_DMEM_WORDS=$(DMEM_WORDS) \
 		--Mdir $(BUILD_DIR)/vlt_$(TB_TOP) --top-module $(TB_TOP) $(TB) $(RTL_SRCS)
 	./$(BUILD_DIR)/vlt_$(TB_TOP)/V$(TB_TOP) $(SIM_ARGS)
 else ifeq ($(SIM), iverilog)
-	iverilog -g2001 -o $(BUILD_DIR)/sim.out $(TB) $(RTL_SRCS)
+	iverilog -g2001 -DDEF_IMEM_WORDS=$(IMEM_WORDS) -DDEF_DMEM_WORDS=$(DMEM_WORDS) \
+		-o $(BUILD_DIR)/sim.out $(TB) $(RTL_SRCS)
 	vvp $(BUILD_DIR)/sim.out $(SIM_ARGS)
 else
 	$(error Simulador no soportado: '$(SIM)'. Usa SIM=iverilog o SIM=verilator)
@@ -77,7 +79,8 @@ wave:
 	surfer $(BUILD_DIR)/dump.vcd &
 
 lint:
-	verilator --lint-only -Wall $(VLT_WARN_FLAGS) --top-module soc $(RTL_SRCS)
+	verilator --lint-only -Wall $(VLT_WARN_FLAGS) \
+		-GIMEM_WORDS=$(IMEM_WORDS) -GDMEM_WORDS=$(DMEM_WORDS) --top-module soc $(RTL_SRCS)
 
 $(CHIPDB_BIN):
 	@if [ -z "$$NEXTPNR_XILINX_DIR" ] || [ -z "$$PRJXRAY_DB_DIR" ]; then \

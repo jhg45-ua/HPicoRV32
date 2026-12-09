@@ -7,6 +7,13 @@
 
 `timescale 1ns / 1ps
 
+`ifndef DEF_IMEM_WORDS
+`define DEF_IMEM_WORDS 8192
+`endif
+`ifndef DEF_DMEM_WORDS
+`define DEF_DMEM_WORDS 2048
+`endif
+
 module tb_soc;
 
   reg clk = 1'b1;
@@ -19,7 +26,10 @@ module tb_soc;
   wire        ser_tx;
   reg         ser_rx = 1'b1;  // Nivel en reposo de UART es alto
 
-  soc uut (
+  soc #(
+      .IMEM_WORDS(`DEF_IMEM_WORDS),
+      .DMEM_WORDS(`DEF_DMEM_WORDS)
+  ) uut (
       .clk   (clk),
       .resetn(resetn),
       .trap  (trap),
@@ -97,7 +107,7 @@ module tb_soc;
       matched = 1'b0;
       for (seen = 0; seen < max_lines && !matched; seen = seen + 1) begin
         prev_cnt = uart_line_cnt;
-        wait (uart_line_cnt !== prev_cnt);
+        while (uart_line_cnt === prev_cnt) @(posedge clk);
         matched = 1'b1;
         pos = 0;
         for (i = 47; i >= 0; i = i - 1) begin
@@ -385,14 +395,14 @@ module tb_soc;
   // Inyecta SBE en la siguiente lectura de IMEM y verifica corrección + auto-scrubbing
   task inject_imem_sbe;
     input integer bit_pos;
-    reg [10:0] target_addr;
+    integer target_addr;
     reg [38:0] golden_word;
     reg [31:0] cnt_before;
     begin
       @(negedge clk);
       while (!(uut.imem.state === 3'd0 && uut.imem.start_access === 1'b1)) @(negedge clk);
 
-      target_addr = uut.mem_addr[12:2];
+      target_addr = uut.imem_word_addr;
       golden_word = uut.imem.u_bram.mem[target_addr];
       cnt_before = uut.count_ecc_imem_sbu;
 
@@ -425,7 +435,7 @@ module tb_soc;
   // Inyecta SBE en la siguiente lectura de DMEM y verifica corrección + auto-scrubbing
   task inject_dmem_sbe;
     input integer bit_pos;
-    reg [10:0] target_addr;
+    integer target_addr;
     reg [38:0] golden_word;
     reg [31:0] cnt_before;
     begin
@@ -435,7 +445,7 @@ module tb_soc;
                uut.mem_wstrb === 4'b0000))
       @(negedge clk);
 
-      target_addr = uut.mem_addr[12:2];
+      target_addr = uut.dmem_word_addr;
       golden_word = uut.dmem.u_bram.mem[target_addr];
       cnt_before = uut.count_ecc_dmem_sbu;
 
@@ -484,7 +494,7 @@ module tb_soc;
   // Inyecta DBE fatal en lectura de IMEM -> verifica trap=1 y contador MMIO=1
   task inject_imem_dbe_fatal;
     input [38:0] mask2;
-    reg [10:0] target_addr;
+    integer target_addr;
     reg [38:0] golden_word;
     reg [31:0] cnt_before;
     reg [31:0] expected_epc;
@@ -492,7 +502,7 @@ module tb_soc;
       @(negedge clk);
       while (!(uut.imem.state === 3'd0 && uut.imem.start_access === 1'b1)) @(negedge clk);
 
-      target_addr = uut.mem_addr[12:2];
+      target_addr = uut.imem_word_addr;
       golden_word = uut.imem.u_bram.mem[target_addr];
       cnt_before = uut.count_ecc_imem_dbu;
       expected_epc = uut.mem_addr;
@@ -537,7 +547,7 @@ module tb_soc;
   // Inyecta DBE fatal en lectura de DMEM -> verifica trap=1 y contador MMIO=1
   task inject_dmem_dbe_fatal;
     input [38:0] mask2;
-    reg [10:0] target_addr;
+    integer target_addr;
     reg [38:0] golden_word;
     reg [31:0] cnt_before;
     reg [31:0] expected_epc;
@@ -548,7 +558,7 @@ module tb_soc;
                uut.mem_wstrb === 4'b0000))
       @(negedge clk);
 
-      target_addr = uut.mem_addr[12:2];
+      target_addr = uut.dmem_word_addr;
       golden_word = uut.dmem.u_bram.mem[target_addr];
       cnt_before = uut.count_ecc_dmem_dbu;
       expected_epc = uut.cpu.reg_pc;
@@ -598,7 +608,7 @@ module tb_soc;
     end
   endtask
 
-  // Comprueba que un fetch de instrucción en DMEM (0x0000_2000) activa harv_fault_r, trap=1 y Soft-Trap CAUSE=4
+  // Comprueba que un fetch de instrucción en DMEM (DMEM_BASE) activa harv_fault_r, trap=1 y Soft-Trap CAUSE=4
   task check_harvard_exec_dmem;
     begin
       @(negedge clk);
@@ -607,20 +617,20 @@ module tb_soc;
                !(uut.cpu.latched_store && uut.cpu.latched_branch)))
       @(negedge clk);
 
-      uut.cpu.reg_next_pc_r0 = 32'h0000_2000;
-      uut.cpu.reg_next_pc_r1 = 32'h0000_2000;
-      uut.cpu.reg_next_pc_r2 = 32'h0000_2000;
+      uut.cpu.reg_next_pc_r0 = uut.DMEM_BASE;
+      uut.cpu.reg_next_pc_r1 = uut.DMEM_BASE;
+      uut.cpu.reg_next_pc_r2 = uut.DMEM_BASE;
 
       #1;
-      if (uut.cpu.mem_la_addr !== 32'h0000_2000) begin
+      if (uut.cpu.mem_la_addr !== uut.DMEM_BASE) begin
         $display("[HARV FAIL] Fetch DMEM @ %0t ns: mem_la_addr=%h", $time, uut.cpu.mem_la_addr);
         $finish;
       end
 
-      @(posedge clk);  // T0: el bus expone mem_valid=1, mem_instr=1, mem_addr=0x2000
+      @(posedge clk);  // T0: el bus expone mem_valid=1, mem_instr=1, mem_addr=DMEM_BASE
       #1;
       if (uut.mem_valid !== 1'b1 || uut.mem_instr !== 1'b1 ||
-          uut.mem_addr !== 32'h0000_2000 || uut.harv_err !== 1'b1 ||
+          uut.mem_addr !== uut.DMEM_BASE || uut.harv_err !== 1'b1 ||
           uut.dmem_sel !== 1'b0 || uut.imem_sel !== 1'b0) begin
         $display("[HARV FAIL] Fetch DMEM T0 @ %0t ns: valid=%b instr=%b addr=%h harv_err=%b",
                  $time, uut.mem_valid, uut.mem_instr, uut.mem_addr, uut.harv_err);
@@ -635,10 +645,10 @@ module tb_soc;
         $finish;
       end
 
-      @(posedge clk);  // T2: CPU captura EPC=0x2000, CAUSE=4 y redirige a 0x0000_0010
+      @(posedge clk);  // T2: CPU captura EPC=DMEM_BASE, CAUSE=4 y redirige a 0x0000_0010
       #1;
       if (uut.cpu.trap_active !== 1'b1 || uut.cpu.trap_cause !== 4'd4 ||
-          uut.cpu.trap_epc !== 32'h0000_2000 || uut.cpu.reg_pc !== 32'h0000_0010) begin
+          uut.cpu.trap_epc !== uut.DMEM_BASE || uut.cpu.reg_pc !== 32'h0000_0010) begin
         $display("[HARV FAIL] Fetch DMEM T2 @ %0t ns: active=%b cause=%0d epc=%h pc=%h", $time,
                  uut.cpu.trap_active, uut.cpu.trap_cause, uut.cpu.trap_epc, uut.cpu.reg_pc);
         $finish;
@@ -646,8 +656,8 @@ module tb_soc;
 
       wait (leds === 15'h7004);
       $display(
-          "[HARV PASS @ %0t ns] Fetch en DMEM (0x00002000) -> Soft-Trap CAUSE=4 EPC=0x%08h LEDs=0x%04h",
-          $time, uut.cpu.trap_epc, leds);
+          "[HARV PASS @ %0t ns] Fetch en DMEM (0x%08h) -> Soft-Trap CAUSE=4 EPC=0x%08h LEDs=0x%04h",
+          $time, uut.DMEM_BASE, uut.cpu.trap_epc, leds);
     end
   endtask
 
@@ -659,7 +669,7 @@ module tb_soc;
       @(negedge clk);
       while (uut.cpu.mem_la_write !== 1'b1) @(negedge clk);
 
-      golden_imem0 = uut.imem.u_bram.mem[11'd0];
+      golden_imem0 = uut.imem.u_bram.mem[0];
       expected_epc = uut.cpu.reg_pc;
       uut.cpu.reg_op1 = 32'h0000_0000;
 
@@ -682,7 +692,7 @@ module tb_soc;
       @(posedge clk);  // T1: soc enclava harv_fault_r -> trap=1, mem_ready=1 e IMEM intacta
       #1;
       if (uut.harv_fault_r !== 1'b1 || trap !== 1'b1 || uut.mem_ready !== 1'b1 ||
-          uut.imem.u_bram.mem[11'd0] !== golden_imem0) begin
+          uut.imem.u_bram.mem[0] !== golden_imem0) begin
         $display("[HARV FAIL] Escritura IMEM T1 @ %0t ns: harv_fault=%b trap=%b ready=%b", $time,
                  uut.harv_fault_r, trap, uut.mem_ready);
         $finish;
