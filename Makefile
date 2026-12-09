@@ -15,6 +15,9 @@ APP         ?= counter
 SIM_FAST    ?= 0
 # Si vale 1, genera firmware.hex de 39 bits (Hsiao ECC); si vale 0, de 32 bits sin ECC
 ECC         ?= 1
+# Tamaño por defecto de memorias Harvard (en palabras de 32 bits): 8192 = 32 KB IMEM, 2048 = 8 KB DMEM
+IMEM_WORDS  ?= 8192
+DMEM_WORDS  ?= 2048
 # Plusargs opcionales pasados al simulador
 SIM_ARGS    ?=
 
@@ -43,7 +46,7 @@ VLT_WARN_FLAGS := -Wno-DECLFILENAME -Wno-UNUSED -Wno-UNDRIVEN -Wno-PINCONNECTEMP
 
 help:
 	@echo "Comandos disponibles en HPicoRV32:"
-	@echo "  make sw [APP=counter] [SIM_FAST=1|0]                   -> Compila sw/apps/<APP> y genera build/firmware.hex"
+	@echo "  make sw [APP=counter] [SIM_FAST=1|0] [IMEM_WORDS=8192] [DMEM_WORDS=2048] -> Compila sw/apps/<APP> y genera build/firmware.hex"
 	@echo "  make sim [TB=...] [APP=...] [SIM=iverilog|verilator] [TRACE=1|0] -> Compila firmware y simula RTL"
 	@echo "  make wave                                              -> Abre build/dump.vcd en Surfer"
 	@echo "  make lint                                              -> Comprueba sintaxis y reglas RTL con Verilator"
@@ -54,17 +57,19 @@ help:
 
 sw:
 	@mkdir -p $(BUILD_DIR)
-	$(MAKE) -C sw APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC)
+	$(MAKE) -C sw APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC) IMEM_WORDS=$(IMEM_WORDS) DMEM_WORDS=$(DMEM_WORDS)
 
 SIM_DEPS := $(if $(filter tb/tb_soc.v,$(TB)),sw,)
 sim: $(SIM_DEPS)
 	@mkdir -p $(BUILD_DIR)
 ifeq ($(SIM), verilator)
 	verilator --binary $(if $(filter 1,$(TRACE)),--trace,) -j 0 $(VLT_WARN_FLAGS) \
+		-DDEF_IMEM_WORDS=$(IMEM_WORDS) -DDEF_DMEM_WORDS=$(DMEM_WORDS) \
 		--Mdir $(BUILD_DIR)/vlt_$(TB_TOP) --top-module $(TB_TOP) $(TB) $(RTL_SRCS)
 	./$(BUILD_DIR)/vlt_$(TB_TOP)/V$(TB_TOP) $(SIM_ARGS)
 else ifeq ($(SIM), iverilog)
-	iverilog -g2001 -o $(BUILD_DIR)/sim.out $(TB) $(RTL_SRCS)
+	iverilog -g2001 -DDEF_IMEM_WORDS=$(IMEM_WORDS) -DDEF_DMEM_WORDS=$(DMEM_WORDS) \
+		-o $(BUILD_DIR)/sim.out $(TB) $(RTL_SRCS)
 	vvp $(BUILD_DIR)/sim.out $(SIM_ARGS)
 else
 	$(error Simulador no soportado: '$(SIM)'. Usa SIM=iverilog o SIM=verilator)
@@ -74,7 +79,8 @@ wave:
 	surfer $(BUILD_DIR)/dump.vcd &
 
 lint:
-	verilator --lint-only -Wall $(VLT_WARN_FLAGS) --top-module soc $(RTL_SRCS)
+	verilator --lint-only -Wall $(VLT_WARN_FLAGS) \
+		-GIMEM_WORDS=$(IMEM_WORDS) -GDMEM_WORDS=$(DMEM_WORDS) --top-module soc $(RTL_SRCS)
 
 $(CHIPDB_BIN):
 	@if [ -z "$$NEXTPNR_XILINX_DIR" ] || [ -z "$$PRJXRAY_DB_DIR" ]; then \
