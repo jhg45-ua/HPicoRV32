@@ -63,16 +63,18 @@ def map_sections_to_words(sections, imem_base, imem_words, dmem_base, dmem_words
     return rows
 
 def main():
-    # Geometría física por defecto (8 KB IMEM + 8 KB DMEM, sobreescribible al escalar)
+    # Geometría física por defecto (32 KB IMEM + 8 KB DMEM, sobreescribible al escalar)
     ap = argparse.ArgumentParser(description="Extrae rangos activos de IMEM/DMEM desde un .elf")
     ap.add_argument("--elf", required=True, type=Path, help="Ruta al ejecutable .elf")
     ap.add_argument("--out", type=Path, default=Path("build/fi_targets/mem_ranges.tsv"))
     ap.add_argument("--objdump", default="riscv64-unknown-elf-objdump")
     ap.add_argument("--imem-base", type=lambda x: int(x, 0), default=0x00000000)
-    ap.add_argument("--imem-words", type=int, default=2048)
-    ap.add_argument("--dmem-base", type=lambda x: int(x, 0), default=0x00002000)
+    ap.add_argument("--imem-words", type=int, default=8192)
+    ap.add_argument("--dmem-base", type=lambda x: int(x, 0), default=None)
     ap.add_argument("--dmem-words", type=int, default=2048)
     args = ap.parse_args()
+    if args.dmem_base is None:
+        args.dmem_base = args.imem_base + args.imem_words * 4
 
     sections = parse_elf_sections(args.elf, args.objdump)
     rows = map_sections_to_words(

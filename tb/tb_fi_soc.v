@@ -450,6 +450,7 @@ module tb_fi_soc #(
     end
   end
 
+`ifndef VERILATOR
   // ===========================================================================
   // Mecanismo de Snapshots — Guardado y restauración completa de estado
   // ===========================================================================
@@ -707,5 +708,6 @@ module tb_fi_soc #(
       $finish;
     end
   end
+`endif
 
 endmodule

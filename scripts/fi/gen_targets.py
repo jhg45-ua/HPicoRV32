@@ -67,11 +67,11 @@ SOC_TELEM_REGS = [
     ("count_ecc_imem_sbu", 32), ("count_ecc_imem_dbu", 32),
     ("count_ecc_dmem_sbu", 32), ("count_ecc_dmem_dbu", 32),
 ]
-BRAM_IMEM_CTRL_REGS = [
-    ("state", 3), ("addr_q", 11), ("scrub_word_q", 39),
+BRAM_CTRL_BASE_REGS = [
+    ("state", 3), ("scrub_word_q", 39),
     ("rdata_o", 32), ("ready_o", 1), ("sbe_o", 1), ("dbe_o", 1),
 ]
-BRAM_DMEM_CTRL_REGS = BRAM_IMEM_CTRL_REGS + [
+BRAM_DMEM_EXTRA_REGS = [
     ("wstrb_q", 4), ("wdata_q", 32), ("rmw_base_q", 32),
 ]
 # Sin ECC solo sobreviven state[0] (ST_IDLE/ST_READ), rdata_o y ready_o
@@ -94,8 +94,11 @@ def expand_regs(rows, prefix, mod_tag, regs, domain, is_telem=0):
             for bit in range(width):
                 rows.append((f"{prefix}/{name}[{bit}]", reg_label, bit, domain, is_telem))
 
+def clog2(n: int) -> int:
+    return (n - 1).bit_length() if n > 1 else 1
 
-def build_targets(tmr: int, ecc: int, root: str = "/tb_fi_soc/uut"):
+def build_targets(tmr: int, ecc: int, root: str = "/tb_fi_soc/uut",
+                  imem_words: int = 8192, dmem_words: int = 2048):
     rows = []
     cpu = f"{root}/cpu"
 
@@ -128,10 +131,12 @@ def build_targets(tmr: int, ecc: int, root: str = "/tb_fi_soc/uut"):
     # 5. SoC, controladores bram_ecc, UART y uart_fatal_tx
     expand_regs(rows, root, "soc", SOC_BUS_REGS, "soc_bus")
     if ecc:
+        imem_ctrl = [("addr_q", clog2(imem_words))] + BRAM_CTRL_BASE_REGS
+        dmem_ctrl = [("addr_q", clog2(dmem_words))] + BRAM_CTRL_BASE_REGS + BRAM_DMEM_EXTRA_REGS
         expand_regs(rows, root, "soc", SOC_ECC_BUS_REGS, "soc_bus")
         expand_regs(rows, root, "soc", SOC_TELEM_REGS, "soc_telem", 1)
-        expand_regs(rows, f"{root}/imem", "imem", BRAM_IMEM_CTRL_REGS, "imem_ctrl")
-        expand_regs(rows, f"{root}/dmem", "dmem", BRAM_DMEM_CTRL_REGS, "dmem_ctrl")
+        expand_regs(rows, f"{root}/imem", "imem", imem_ctrl, "imem_ctrl")
+        expand_regs(rows, f"{root}/dmem", "dmem", dmem_ctrl, "dmem_ctrl")
     else:
         rows.append((f"{root}/imem/state[0]", "imem.state", 0, "imem_ctrl", 0))
         expand_regs(rows, f"{root}/imem", "imem", BRAM_NO_ECC_CTRL_REGS, "imem_ctrl")
@@ -142,8 +147,9 @@ def build_targets(tmr: int, ecc: int, root: str = "/tb_fi_soc/uut"):
     return rows
 
 
-def write_catalog(out_dir: Path, tmr: int, ecc: int, root: str):
-    rows = build_targets(tmr, ecc, root)
+def write_catalog(out_dir: Path, tmr: int, ecc: int, root: str,
+                  imem_words: int = 8192, dmem_words: int = 2048):
+    rows = build_targets(tmr, ecc, root, imem_words, dmem_words)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_file = out_dir / f"targets_tmr{tmr}_ecc{ecc}.tsv"
     with out_file.open("w", encoding="utf-8") as f:
@@ -168,6 +174,8 @@ def main():
     ap.add_argument("--root", default="/tb_fi_soc/uut")
     ap.add_argument("--tmr", type=int, choices=(0, 1))
     ap.add_argument("--ecc", type=int, choices=(0, 1))
+    ap.add_argument("--imem-words", type=int, default=8192)
+    ap.add_argument("--dmem-words", type=int, default=2048)
     ap.add_argument("--all", action="store_true", help="Genera las 4 combinaciones TMR x ECC")
     args = ap.parse_args()
 
@@ -175,9 +183,9 @@ def main():
     if args.all or (args.tmr is None and args.ecc is None):
         for tmr in (0, 1):
             for ecc in (0, 1):
-                write_catalog(out_dir, tmr, ecc, args.root)
+                write_catalog(out_dir, tmr, ecc, args.root, args.imem_words, args.dmem_words)
     else:
-        write_catalog(out_dir, args.tmr or 0, args.ecc or 0, args.root)
+        write_catalog(out_dir, args.tmr or 0, args.ecc or 0, args.root, args.imem_words, args.dmem_words)
 
 
 if __name__ == "__main__":

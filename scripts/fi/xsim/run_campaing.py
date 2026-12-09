@@ -110,6 +110,10 @@ def main():
                     help="Ventana de inyección en BRAM: active (.elf + pila) o full (toda la BRAM) (def: active)")
     ap.add_argument("-k", "--checkpoints", type=int, default=2,
                     help="Tramos de checkpoint: 0/1=off, 2=mitades (C/2), N=N tramos (def: 2)")
+    ap.add_argument("--imem-words", type=int, default=8192, help="Palabras de 32b en IMEM (def: 8192 = 32 KB)")
+    ap.add_argument("--dmem-words", type=int, default=2048, help="Palabras de 32b en DMEM (def: 2048 = 8 KB)")
+    ap.add_argument("--golden-max-us", type=int, default=100000,
+                    help="Timeout máximo del Golden Run en us (def: 100000 = 100 ms)")
     args = ap.parse_args()
 
     configs = parse_configs(args.configs)
@@ -119,11 +123,16 @@ def main():
     XSIM_DIR.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"=== HPicoRV32 XSim Ablation | APP={args.app} | N={args.runs} | seed={args.seed} | mem={args.mem_scope} | ckpt={args.checkpoints} | configs={configs} ===")
+    print(f"=== HPicoRV32 XSim Ablation | APP={args.app} | N={args.runs} | seed={args.seed} | "
+          f"mem={args.mem_scope} ({args.imem_words}w/{args.dmem_words}w) | ckpt={args.checkpoints} | configs={configs} ===")
     print(f"    Salida: {out_dir}\n")
 
     # 1. Generar los 4 catálogos TSV (CPU/SoC)
-    run_cmd([sys.executable, REPO_ROOT / "scripts/fi/gen_targets.py", "--all"])
+    run_cmd([
+        sys.executable, REPO_ROOT / "scripts/fi/gen_targets.py", "--all",
+        "--imem-words", str(args.imem_words),
+        "--dmem-words", str(args.dmem_words),
+    ])
 
     # 2. Compilar RTL + tb_fi_soc una sola vez con xvlog
     if not args.skip_build:
@@ -143,7 +152,10 @@ def main():
         print(f"\n--- [CFG] TMR={tmr}, ECC={ecc} (REG+MEM) | N={args.runs} | seed={args.seed} ---")
 
         # Firmware del ancho adecuado (32b si ecc=0, 39b si ecc=1) copiado a build/xsim/
-        run_cmd(["make", "sw", f"APP={args.app}", f"SIM_FAST={args.sim_fast}", f"ECC={ecc}"])
+        run_cmd([
+            "make", "sw", f"APP={args.app}", f"SIM_FAST={args.sim_fast}", f"ECC={ecc}",
+            f"IMEM_WORDS={args.imem_words}", f"DMEM_WORDS={args.dmem_words}",
+        ])
         shutil.copyfile(REPO_ROOT / "build/firmware.hex", XSIM_DIR / "firmware.hex")
 
         # Extraer rangos estáticos activos de IMEM/DMEM desde el .elf (se genera siempre para consultar uso)
@@ -152,12 +164,16 @@ def main():
             sys.executable, REPO_ROOT / "scripts/fi/gen_mem_ranges.py",
             "--elf", REPO_ROOT / "build" / f"{args.app}.elf",
             "--out", mem_ranges_path,
+            "--imem-words", str(args.imem_words),
+            "--dmem-words", str(args.dmem_words),
         ])
 
         # Elaborar snapshot para esta combinación de parámetros
         if not args.skip_build or not (XSIM_DIR / "xsim.dir" / snap).exists():
             run_cmd([
                 "xvlog", "-d", "VIVADO_MEM_INIT",
+                "-d", f"DEF_IMEM_WORDS={args.imem_words}",
+                "-d", f"DEF_DMEM_WORDS={args.dmem_words}",
                 "-d", f"DEF_ENABLE_TMR={tmr}",
                 "-d", f"DEF_ENABLE_REG_ECC={ecc}",
                 "-d", f"DEF_ENABLE_MEM_ECC={ecc}",
@@ -177,6 +193,10 @@ def main():
             # Controla la ventana de muestreo en BRAM (active = .elf + pila; full = toda la BRAM)
             "FI_MEM_SCOPE": args.mem_scope,
             "FI_MEM_RANGES": str(mem_ranges_path),
+            "FI_IMEM_WORDS": str(args.imem_words),
+            "FI_DMEM_WORDS": str(args.dmem_words),
+            "FI_DMEM_BASE": hex(args.imem_words * 4),
+            "FI_GOLDEN_MAX_US": str(args.golden_max_us),
             # P2.2: número de tramos para snapshots previos a inj_cycle (0/1=off)
             "FI_CHECKPOINTS": str(args.checkpoints),
         })

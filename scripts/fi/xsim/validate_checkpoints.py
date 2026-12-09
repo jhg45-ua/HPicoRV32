@@ -30,7 +30,8 @@ CHECK_COLS = (
 )
 
 
-def run_launcher(runs, seed, app, configs, checkpoints, out_dir, skip_build):
+def run_launcher(runs, seed, app, configs, checkpoints, out_dir, skip_build,
+                 imem_words, dmem_words, golden_max_us):
     """Ejecuta run_campaing.py con el modo de checkpoints y carpeta indicados."""
     cmd = [
         sys.executable, str(LAUNCHER),
@@ -39,6 +40,9 @@ def run_launcher(runs, seed, app, configs, checkpoints, out_dir, skip_build):
         "--app", app,
         "--checkpoints", str(checkpoints),
         "--out-dir", str(out_dir),
+        "--imem-words", str(imem_words),
+        "--dmem-words", str(dmem_words),
+        "--golden-max-us", str(golden_max_us),
         "--configs", *configs,
     ]
     if skip_build:
@@ -83,13 +87,13 @@ def compare_pair(cfg: str, base_csv: Path, ckpt_csv: Path, min_cases: int):
             ckpt_cases.append((b, c, b_ms, c_ms, len(row_diffs) == 0))
 
     print(f"\n=== VALIDACIÓN P2.2 [{cfg}] | Total={len(base_rows)} | Desde snapshot={len(ckpt_cases)} ===")
-    print(f"  {'Run':>3} {'Blk':<7} {'Target':<18} {'Bit':>3} {'@Cycle':>6} {'Slot':>4} "
+    print(f"  {'Run':>3} {'Blk':<7} {'Target':<18} {'Bit':>3} {'@Cycle':>7} {'Slot':>4} "
           f"{'Outcome':<12} {'Det(cyc)':>12} {'Base(ms)':>9} {'Ckpt(ms)':>9} {'OK':>4}")
-    print("  " + "-" * 96)
+    print("  " + "-" * 97)
     for b, c, b_ms, c_ms, ok in ckpt_cases:
         det_str = f"{c['detect_src']}({c['detect_latency']})"
         print(f"  {int(c['run_id']):>3d} {c['block']:<7} {c['target']:<18} {int(c['bit']):>3d} "
-              f"{int(c['inj_cycle']):>6d} {int(c['snap_slot']):>4d} {c['outcome']:<12} "
+              f"{int(c['inj_cycle']):>7d} {int(c['snap_slot']):>4d} {c['outcome']:<12} "
               f"{det_str:>12} {b_ms:>9.1f} {c_ms:>9.1f} {'PASS' if ok else 'FAIL':>4}")
 
     if ckpt_cases:
@@ -116,6 +120,9 @@ def main():
     ap.add_argument("-c", "--configs", nargs="+", default=["1,1", "0,0"], help="Configs a validar (def: 1,1 0,0)")
     ap.add_argument("-k", "--checkpoints", type=int, default=2, help="Número de tramos a validar (def: 2)")
     ap.add_argument("--min-cases", type=int, default=10, help="Mínimo de casos desde snapshot (def: 10)")
+    ap.add_argument("--imem-words", type=int, default=8192, help="Palabras IMEM (def: 8192)")
+    ap.add_argument("--dmem-words", type=int, default=2048, help="Palabras DMEM (def: 2048)")
+    ap.add_argument("--golden-max-us", type=int, default=100000, help="Timeout Golden Run en us (def: 100000)")
     ap.add_argument("--skip-build", action="store_true", help="Reutiliza xelab en la 1ª pasada")
     args = ap.parse_args()
 
@@ -124,9 +131,11 @@ def main():
 
     # El RNG de Tcl (srand(seed)) no depende de FI_CHECKPOINTS, por lo que ambas
     # pasadas sortean exactamente los mismos (block, target, bit, inj_cycle)
-    run_launcher(args.runs, args.seed, args.app, args.configs, 0, base_dir, args.skip_build)
+    run_launcher(args.runs, args.seed, args.app, args.configs, 0, base_dir, args.skip_build,
+                 args.imem_words, args.dmem_words, args.golden_max_us)
     # La 2ª pasada siempre reutiliza los binarios ya elaborados en la 1ª
-    run_launcher(args.runs, args.seed, args.app, args.configs, args.checkpoints, ckpt_dir, True)
+    run_launcher(args.runs, args.seed, args.app, args.configs, args.checkpoints, ckpt_dir, True,
+                 args.imem_words, args.dmem_words, args.golden_max_us)
 
     all_ok = True
     for cfg in args.configs:

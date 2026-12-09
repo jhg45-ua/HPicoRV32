@@ -26,12 +26,13 @@ set snap_table   {}
 # Alcance de inyección en BRAM y geometría física parametrizable (escalable p. ej. a CoreMark):
 # - FI_MEM_SCOPE="active": restringe IMEM/DMEM a secciones ALLOC del ELF + rango real de pila
 # - FI_MEM_SCOPE="full":   cubre todas las palabras físicas de IMEM y DMEM
-set mem_scope        [get_env FI_MEM_SCOPE    "active"]
-set mem_ranges_file  [get_env FI_MEM_RANGES   "../fi_targets/mem_ranges.tsv"]
-set imem_total_words [get_env FI_IMEM_WORDS   2048]
-set dmem_total_words [get_env FI_DMEM_WORDS   2048]
-set dmem_base        [get_env FI_DMEM_BASE    0x2000]
+set mem_scope        [get_env FI_MEM_SCOPE     "active"]
+set mem_ranges_file  [get_env FI_MEM_RANGES    "../fi_targets/mem_ranges.tsv"]
+set imem_total_words [get_env FI_IMEM_WORDS    8192]
+set dmem_total_words [get_env FI_DMEM_WORDS    2048]
+set dmem_base        [get_env FI_DMEM_BASE     [expr {$imem_total_words * 4}]]
 set dmem_end         [expr {$dmem_base + ($dmem_total_words * 4)}]
+set golden_max_us    [get_env FI_GOLDEN_MAX_US 100000]
 
 if {$mem_scope eq "active" && ![file exists $mem_ranges_file]} {
     puts "ERROR: No existe $mem_ranges_file (necesario para FI_MEM_SCOPE=active)."
@@ -196,7 +197,7 @@ proc print_stat {label vals unit} {
 set t_campaign_start [clock milliseconds]
 setup_stop_triggers
 set t_golden_start [clock microseconds]
-run 2000 us
+run $golden_max_us us
 set g_ej_us [expr {[clock microseconds] - $t_golden_start}]
 set g_ej_ms [expr {$g_ej_us / 1000.0}]
 
