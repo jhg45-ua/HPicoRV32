@@ -483,7 +483,28 @@ module tb_fi_soc #(
       $writememh(snap_fn_imem, uut.imem.u_bram.mem);
       $writememh(snap_fn_dmem, uut.dmem.u_bram.mem);
       $writememh(snap_fn_regs, uut.cpu.cpuregs);
+
+      // 2. Flip-flops escalares del SoC + testbench
+      snap_fd = $fopen(snap_fn_ff, "w");
+      if (snap_fd == 0) begin
+        $display("ERROR [SNAP]: no se pudo crear %0s (existe la carpeta snaps/?)", snap_fn_ff);
+      end else begin
+        `define SNAP_ITEM(sig) $fwrite(snap_fd, "%b\n", sig);
+        `SNAP_FF_LIST
+        `undef SNAP_ITEM
+        // Buffer UART (512b) troceado en 16 palabras de 32b para líneas cortas y seguras
+        for (snap_i = 0; snap_i < 16; snap_i = snap_i + 1) begin
+          $fwrite(snap_fd, "%b\n", uart_bytes[32*snap_i+:32]);
+        end
+        $fclose(snap_fd);
+        snap_ok = 1'b1;
+      end
     end
+  endtask
+
+  // Restaura memorias ($readmemh) + todos los FFs en el mismo orden exacto
+  task load_snapshots;
+
   endtask
 
 endmodule
