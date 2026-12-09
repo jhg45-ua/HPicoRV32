@@ -551,3 +551,105 @@ Garantizar y verificar automáticamente en simulación que los errores de 1 bit 
 - **Icarus Verilog (`make sim SIM_FAST=1`, `-g2001`):** PASS completo (`98.92 ms` simulados): `SBE` sin parada (`LEDs 0x0003 -> 0x0005`), `[HPicoRV32 FATAL] CAUSE=00000007 EPC=00000330`, `CAUSE=00000006 EPC=00000000`, `[HPicoRV32 TRAP] CAUSE=00000005 EPC=000002CC` (sin duplicado), Harvard `W^X`, `ILLINSN`, `MISALIGN` y `CAUSE=00000008 EPC=000001B4`.
 - **Verilator (`make sim SIM=verilator SIM_FAST=1`, v5.036):** PASS completo idéntico al ciclo (`98.92 ms`).
 - **Pendiente:** síntesis/implementación *post-route* (Vivado / openXC7) y prueba en placa Nexys A7-100T.
+
+---
+
+## [2026-12-03] — Campañas ligeras `1-SEU` (CPU + IMEM/DMEM) y matriz de ablación en Vivado XSim (`feature/fi-xsim`)
+
+### Objetivo
+Construir un flujo ligero, autocontenido y reproducible de inyección externa de fallos **`1-SEU`** en **Vivado XSim v2025.2** (sin *hooks* FI en el RTL, sin *workers* paralelos ni *sharding*) que amplíe la evaluación más allá de la CPU para incluir las memorias físicas **IMEM y DMEM completas** (`2048` palabras cada una), incorporando métricas temporales de detección, *scrubbing* y simulación junto con soporte configurable de ECC en memoria para ejecutar la matriz completa de ablación `(TMR, ECC) ∈ {(0,0), (1,0), (0,1), (1,1)}`.
+
+### Cambios implementados
+- **Parametrización de ECC en memorias (`main` → `feature/fi-sim` → `feature/fi-xsim`):**
+  - [`bram_ecc.v`](../rtl/mem/bram_ecc.v) y [`soc.v`](../rtl/top/soc.v): nuevo parámetro `ENABLE_MEM_ECC` (por defecto igual a `ENABLE_REG_ECC`) para alternar entre BRAM de `39` bits con Hsiao SEC-DED + `ST_SCRUB`/RMW (`ECC=1`) y BRAM plana de `32` bits con `BYTE_WRITE` (`ECC=0`), junto con soporte `ECC=0|1` en [`Makefile`](../Makefile), [`sw/Makefile`](../sw/Makefile) y [`tb_fi_soc.v`](../tb/tb_fi_soc.v).
+  - [`gen_targets.py`](../scripts/fi/gen_targets.py): ajuste del catálogo de bits `CPU_SOC` cuando `ECC=0` (`1867`, `2089`, `2453` y `2675` bits para `(0,0)`, `(1,0)`, `(0,1)` y `(1,1)`).
+- **Validación base en XSim ([`test_xsim_base.tcl`](../scripts/fi/xsim/test_xsim_base.tcl)):**
+  - Flujo CLI aislado en `build/xsim/` (`xvlog -d VIVADO_MEM_INIT`, sin `VIVADO_ECC_IP` para exponer los 39 bits de `bram_sp`, + `xelab -debug all` + `source -notrace`).
+  - Verificación de *Golden Run* con [`vec_sum/main.c`](../sw/apps/vec_sum/main.c) (`SIM_FAST=1`: `warmup=20912`, `cycles=73649`, `UART="RES=F0D67979"`), `restart` determinista e inyección no bloqueante `inject_seu` (lectura-XOR-escritura en binario con `get_value`/`set_value -radix bin`) sobre FF TMR (`reg_pc_r0`), `cpuregs` (`39b`), `IMEM` (`39b`, `+1` ciclo `ST_SCRUB`) y `DMEM` (`39b`, `+1` ciclo `ST_SCRUB`).
+- **Motor de campaña y lanzador de ablación ([`run_xsim_fi.tcl`](../scripts/fi/xsim/run_xsim_fi.tcl), [`run_campaing.py`](../scripts/fi/xsim/run_campaing.py)):**
+  - Bucle de `N = 100` corridas en 1 hilo (`seed = 42`), sorteo independiente `1/3` entre `CPU_SOC` (`.tsv`), `IMEM` (`2048×32/39b`) y `DMEM` (`2048×32/39b`) en ventana `[20912, 73649)`.
+  - Taxonomía única de **Travessini (5 categorías)** con **criterio físico uniforme** (`regs_phys_match` y `mem_clean`: un bit sin leer ni *scrubbear* en `cpuregs`/IMEM/DMEM cuenta como `Latent`).
+  - Exportación a CSV (`21` columnas) con las **4 métricas temporales**: `wall_ms`, `delta_cycles`, `detect_latency` (condición `add_condition` de 1 disparo sobre los 8 pulsos HW `tmr_*_err`, `reg_*_event`, `imem_*`, `dmem_*`) y `trap_latency`.
+- **Documentación gráfica:** diagrama de arquitectura del sistema de campañas en [`docs/arch/xsim-fi-campaign.drawio`](./arch/xsim-fi-campaign.drawio).
+
+### Resultados de la matriz de ablación en Vivado XSim (`N = 100` por caso, `seed = 42`, `400` corridas)
+
+| Config `(TMR, ECC)` | `CPU_SOC` / Mem | `No_Effect` | `Latent` | `Wrong_Result` | `Timed_Out` | `Exc.` | **Dañinos** | `wall_ms` avg | `delta_cycles` (`done=1`) | `detect_latency` avg (`n`) | Tiempo total |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | ---: | ---: | ---: | ---: |
+| **`(0, 0)` Base** | `1867` / `2048×32b` | `15 (15.0%)` | `77 (77.0%)` | `7 (7.0%)` | `1 (1.0%)` | `0` | **`8 (8.0%)`** | `1518.3 ms` | `+0.01` (`n=99`) | `—` (`n=0`) | `153.36 s` |
+| **`(1, 0)` Solo TMR** | `2089` / `2048×32b` | `16 (16.0%)` | `74 (74.0%)` | `8 (8.0%)` | `2 (2.0%)` | `0` | **`10 (10.0%)`** | `1645.0 ms` | `+0.61` (`n=98`) | `0.0 cyc` (`n=2`) | `166.05 s` |
+| **`(0, 1)` Solo ECC** | `2453` / `2048×39b` | `27 (27.0%)` | `71 (71.0%)` | `2 (2.0%)` | `0 (0.0%)` | `0` | **`2 (2.0%)`** | `1582.0 ms` | `-10.12` (`n=100`) | `4044.4 cyc` (`n=11`) | `159.79 s` |
+| **`(1, 1)` Completo** | `2675` / `2048×39b` | `28 (28.0%)` | `72 (72.0%)` | `0 (0.0%)` | `0 (0.0%)` | `0` | **`0 (0.0%)`** | `1715.8 ms` | `+0.06` (`n=100`) | `11144.9 cyc` (`n=14`) | `173.33 s` |
+
+### Hallazgos clave y conclusiones
+- **Comparativa pareada en memorias (`IMEM=42`, `DMEM=34`):** gracias a `seed=42`, los **`6/6` SEUs sobre palabras activas** (`2` IMEM + `4` DMEM) produjeron fallos críticos sin ECC (`5 Wrong_Result` + `1 Timed_Out`) y se redujeron a **`0/6` fallos** con ECC (`6/6` `scrubbed=1`, coste exacto de `+1` ciclo `ST_SCRUB`).
+- **Eficacia del `100 %` en bloques protegidos:** `0` fallos dañinos en TMR (`4/4` `tmr_pc` detectados en `0` ciclos), `cpuregs` con ECC (`11/11` lecturas reparadas vía `reg_sbe`, `+0` ciclos) y BRAM con ECC (`12/12` lecturas activas). Los fallos residuales en `(0,1)` (`uart.cfg_divider` con `-1018` ciclos y `cpu.reg_op1`) y los extra de `(1,0)` (`uart.cfg_divider` `Timed_Out`, `cpu.mem_rdata_q` y `cpuregs` sin ECC) recaen exclusivamente en lógica sin proteger (la diferencia `2` vs. `4` en `CPU_SOC` entre `(0,0)` y `(1,0)` refleja la varianza muestral de `n = 24` y el desplazamiento de índices al crecer el TSV).
+- **Latencias y dominancia de `Latent` (`71–77 %`):** en `(1,1)`, `55` de los `72` `Latent` (`76.4 %`) corresponden a BRAM vacía (`vec_sum` ocupa `166/2048 = 8.1 %` de IMEM y `~904/2048 = 44.1 %` de DMEM), `10` a palabras ya leídas/código muerto y `7` a `cpuregs` sin usar. El contraste entre **TMR instantáneo (`0` ciclos)** y **ECC reactivo por demanda** (`4,325.5` ciclos medios en IMEM, `8,371.5` en DMEM y hasta `42,065` en `cpuregs`) motiva como trabajo futuro un ***background scrubber* hardware con TMR selectivo en su FSM** para evitar la acumulación temporal de SBEs hacia `DBE` en misiones espaciales largas.
+- **Verificación ejecutada:** campañas completas `4 × 100` en Vivado XSim v2025.2 (`652.53 s` totales, `+13.0 %` en `wall_ms` de `(0,0)` a `(1,1)`, `trap_latency` `n=0`).
+- **Pendiente:** commit de [`docs/logbook.md`](./logbook.md) y [`docs/arch/xsim-fi-campaign.drawio`](./arch/xsim-fi-campaign.drawio), síntesis/placa tras `ENABLE_MEM_ECC` y eventual fusión de `feature/fi-xsim` cuando el usuario lo indique.
+
+---
+
+## [2026-12-09] — Prioridades P0 y P1 en XSim: ventana activa de memoria (`.elf` + pila real), perfilado de `cpuregs` y métricas temporales (`feature/fi-xsim`)
+
+### Objetivo
+Responder a las prioridades **P0** y **P1** planteadas para la campaña de inyección en Vivado XSim: (P0) acotar el muestreo en IMEM/DMEM a las palabras realmente utilizadas por cada aplicación (secciones `ALLOC` del `.elf` más el uso dinámico real de pila `sp_min.._estack`) manteniendo comparabilidad A/B frente a BRAM completa, y (P1) instrumentar los tiempos *wall-clock* y de reloj RTL (`t_ej`, `t_ej_faulty`, desglose `t_pre_inj`/`t_inj`/`t_post_inj` y `overhead`) como línea base para los *checkpoints* (P2).
+
+### Cambios implementados
+- **Extractor automático de rangos ELF ([`gen_mem_ranges.py`](../scripts/fi/gen_mem_ranges.py)):** parsea `riscv64-unknown-elf-objdump -h` filtrando secciones `ALLOC` con tamaño `> 0` (`.text`, `.rodata*`, `.data`, `.bss`) y las mapea por VMA a índices de palabra inclusivos en IMEM y DMEM (`mem_ranges_<app>.tsv`), con geometría parametrizable (`--imem-words`, `--dmem-base`, `--dmem-words`) de cara a *benchmarks* mayores como CoreMark.
+- **Monitores pasivos en Golden Run ([`tb_fi_soc.v`](../tb/tb_fi_soc.v)):** registro síncrono `sp_min` sobre `uut.cpu.cpuregs[2][31:0]` (corte sistemático válido en `ECC=0/1`, acotado a `warmup_done && !done_flag` y `[DMEM_BASE..DMEM_END)`) para medir el uso real de pila sin coste de simulación, y máscara `reg_used_mask[31:0]` (`cpuregs_cpu_wen`, `reg_uses_rs1`, `reg_uses_rs2`) solo para perfilado de ocupación arquitectónica de `x1..x31`.
+- **Orquestador y motor XSim ([`run_campaing.py`](../scripts/fi/xsim/run_campaing.py), [`run_xsim_fi.tcl`](../scripts/fi/xsim/run_xsim_fi.tcl)):**
+  - Flag `--mem-scope active|full` (por defecto `active`) con deduplicación en listas planas ordenadas para muestreo uniforme sobre secciones estáticas y pila dinámica.
+  - Cronometraje en microsegundos (`[clock microseconds]`) de `t_ej` (Golden Run), `t_pre_inj`, `t_inj` (Tcl puro), `t_post_inj`, `t_ej_faulty` y `overhead = t_ej_faulty - t_ej`, exportados en CSV de `28` columnas (`golden_us`, `t_pre_inj_us`, `t_inj_us`, `t_post_inj_us`, `t_ej_faulty_us`, `golden_cycles`, `overhead_us`) y resumidos en la tabla final (`t_ej(ms)` vs. `t_flt(ms)`).
+  - Revisión y limpieza final: corrección de línea duplicada al escribir filas del CSV de `28` columnas en `run_xsim_fi.tcl`, eliminación de contadores duplicados y documentación de los 4 archivos modificados.
+
+### Resultados A/B en Vivado XSim (`vec_sum`, `N = 100` por caso, `seed = 42`, `800` corridas)
+Ventana activa medida en `vec_sum`: **IMEM `167/2048` (`8.2 %`, `[0..166]`)**, **DMEM `904/2048` (`44.1 %`: `.bss [0..899]` + pila real `[2044..2047]`, `sp_min = 0x00003ff0`, `16 B`)** y **`cpuregs` activos `9/31` (`29.0 %`, `mask = 0x0001fd02`)**.
+
+| Config `(TMR, ECC)` | Modo | `No_Effect` | `Latent` | `Wrong_Res` | `Timed_Out` | `Exc.` | **Dañinos** | Scrubbed BRAM | `t_ej` (ms) | `t_faulty` avg (ms) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | ---: | ---: |
+| **`(0, 0)`** | `full` | `15 %` | `77 %` | `7 %` | `1 %` | `0 %` | **`8 %`** | `0` | `1482.9` | `1588.7` |
+| **`(0, 0)`** | `active` | `16 %` | `58 %` | `19 %` | `2 %` | `5 %` | **`26 %`** | `0` | `1433.5` | `1539.0` |
+| **`(1, 0)`** | `active` | `17 %` | `55 %` | `20 %` | `3 %` | `5 %` | **`28 %`** | `0` | `1562.1` | `1660.7` |
+| **`(0, 1)`** | `active` | `47 %` | `51 %` | `2 %` | `0 %` | `0 %` | **`2 %`** | `25` (`12+13`) | `1495.8` | `1651.7` |
+| **`(1, 1)`** | `full` | `28 %` | `72 %` | `0 %` | `0 %` | `0 %` | **`0 %`** | `6` (`2+4`) | `1622.3` | `1700.6` |
+| **`(1, 1)`** | `active` | **`48 %`** | **`52 %`** | **`0 %`** | **`0 %`** | **`0 %`** | **`0 %`** | **`25` (`12+13`)** | `1740.3` | `1750.1` |
+
+### Hallazgos clave y conclusiones
+- **Validación P0 (`100 %` en ventana activa):** en `ablation_active`, `42/42` impactos de IMEM cayeron en `[0..155] ⊂ [0..166]` y `34/34` de DMEM en `[86..875] ⊂ [0..899] ∪ [2044..2047]`, manteniendo idénticas las `24` corridas de `CPU_SOC` respecto a `full`. Acotar la memoria triplica la exposición real en el diseño sin proteger (`8 % → 26 %` dañinos) y multiplica por `4.2×` los saneamientos ECC efectivos (`6 → 25`), con **`0 %` de fallos dañinos** en `(1,1)`.
+- **Anatomía del `52 %` de `Latent` residual en `(1,1) active`:** ya sin sesgo de BRAM vacía, los `52` latentes se reparten en `30` de IMEM (`12` en `_trap_vector`, `3` en `_start`, `7` en `_reset_init` y `8` en código frío/ya pasado), `15` de DMEM (`15/15` inyectados tras la última lectura del elemento) y `7` de `CPU_SOC` (`7/7` en registros `cpuregs` inactivos con bit `0` en `0x0001fd02`). Que `_trap_vector` acumule el `23 %` de todos los latentes refuerza la motivación de estudiar un *background scrubber* hardware en ciclos ociosos de `bram_ecc.v`.
+- **Línea base P1 para *checkpoints* (P2):** en `(1,1) active`, `t_pre_inj` consume **`1063.8 ms` medios (`60.8 %` de cada corrida)** frente a solo **`1.62 ms` (`< 0.1 %`)** de `t_inj` puro en Tcl y `684.7 ms` de `t_post_inj`, confirmando que re-simular desde ciclo `0` hasta `inj_cycle` es el cuello de botella dominante.
+- **Verificación ejecutada:** campañas A/B `2 × 4 × 100` en Vivado XSim v2025.2 (`linux-workstation`), más `make lint` (`Verilator 5.054`), `iverilog -g2001`, `py_compile` y verificación de `28` columnas CSV/`info complete` tras la limpieza final.
+- **Pendiente:** prueba corta en XSim tras el fix del CSV de `28` columnas, commit de esta ronda en `feature/fi-xsim`, e implementación de **P2 (*checkpoints/snapshots*)** y **P3 (CoreMark)**.
+
+---
+
+## [2026-12-09] — Prioridad P2 en XSim: *snapshots* RTL completos, *checkpoints* en N tramos y validación bit a bit (`feature/fi-xsim`)
+
+### Objetivo
+Implementar en **Vivado XSim v2025.2** (sin soporte nativo de *checkpoint/restore* como Questa ni modificaciones en `rtl/`) un mecanismo completo de guardado y restauración del estado secuencial del SoC (**P2.1**), integrarlo en el orquestador de campañas dividiendo la ventana activa en `2` mitades o `N` tramos (**P2.2**) para ahorrar la re-simulación previa a `inj_cycle`, validar equivalencia **bit a bit** frente a ejecuciones desde ciclo `0` con al menos `10` casos de prueba y habilitar el versionado de resultados en `results/` en [`.gitignore`](../.gitignore).
+
+### Cambios implementados
+- **Versionado de resultados ([`.gitignore`](../.gitignore)):** adición de la excepción `!results/**/*.log` manteniendo `build/` (y los *snapshots* temporales en `build/xsim/snaps/`) fuera del repositorio y a salvo de `make clean`.
+- ***Snapshots* RTL completos y autotest ([`tb_fi_soc.v`](../tb/tb_fi_soc.v)):**
+  - Volcado y restauración de memorias (`IMEM`, `DMEM`, `cpuregs` de `39b`/`32b` vía `$writememh`/`$readmemh`) y de todos los flip-flops escalares del SoC mediante la X-macro única `SNAP_FF_LIST` en binario 4-estados (`%b`, preservando `0/1/x/z` bit a bit): réplicas TMR, datapath/ALU (`alu_out_q`), interfaz de memoria, decodificador completo (incluidos `instr_getq..instr_timer`), CSRs/traps, controladores BRAM junto con el registro síncrono de salida `u_bram.rdata`, `simpleuart`, `uart_fatal_tx` y estado del *testbench* (`cycle_cnt`, `warmup_*`, `trap_cycle`, `sp_min`, `reg_used_mask` y receptor UART con `uart_bytes` en `16 × 32b`).
+  - Puertos de disparo `snap_slot`, `snap_save_trig`, `snap_load_trig` y `snap_ok` controlados desde Tcl en fase exacta (`t = 57..58 ns`), corrección de la *race condition* del *reset* inicial liberando `resetn = 1'b1` tras `@(negedge clk)` (`t = 50 ns`) en lugar de sobre `@(posedge clk)`, y autotest integrado `+TEST_SNAP=1`.
+- **Orquestación de *checkpoints* en `N` tramos ([`run_xsim_fi.tcl`](../scripts/fi/xsim/run_xsim_fi.tcl), [`run_campaing.py`](../scripts/fi/xsim/run_campaing.py)):**
+  - Parámetros `FI_CHECKPOINTS` / `--checkpoints` (`0/1` = desactivado desde ciclo `0`, `2` = corte en `C/2`, `N` = `N` tramos con `N-1` *snapshots*), generando todos los *snapshots* limpios en una sola pasada continua tras el *Golden Run* (`t_snap_gen`) y cargando en cada corrida el *slot* más cercano `≤ inj_cycle` (`setup_stop_triggers` armado tras restaurar).
+  - Ampliación del CSV a `29` columnas añadiendo `snap_slot` (`-1` si arranca desde `0`, `0..N-2` si usa *snapshot*) y reporte en consola de `t_snap_gen`.
+- **Validador automatizado ([`validate_checkpoints.py`](../scripts/fi/xsim/validate_checkpoints.py)):** ejecuta campañas pareadas `--checkpoints 0` vs. `--checkpoints K` con la misma semilla y comprueba coincidencia exacta en las `16` columnas deterministas del CSV, exigiendo `≥ 10` casos desde *snapshot*.
+
+### Resultados de validación (P2.1 en Icarus y P2.2 en Vivado XSim)
+- **Autotest unitario `+TEST_SNAP=1` (`vec_sum`, `SIM_FAST=1`, `TMR=1`, `ECC=1`, Icarus Verilog):** **`PASS`** (`0` diferencias bit a bit en `> 81,000` bits tras borrar a `0` `IMEM`, `DMEM` y `cpuregs` antes de cargar en `C/2 = 47281`): `warmup=20912`, `cycle_cnt=73650`, `cpu_count_cycle=73587`, `reg_pc`, `UART`, `sp_min`, `reg_used_mask`, `31 × 39b cpuregs` y `2048 × 39b DMEM` idénticos.
+- **Validación bit a bit en Vivado XSim v2025.2 (`validate_checkpoints.py --runs 25 --seed 42 --configs 1,1 0,0 --checkpoints 2`, `mem=active`, corte `C/2 = 47280`):**
+
+| Config `(TMR, ECC)` | Casos desde *snapshot* | Diffs bit a bit | `t_snap_gen` | `t_faulty` 2ª mitad (`Base -> Ckpt`) | `t_faulty` global (`N=25`) | `overhead` medio | Tiempo total (`Base -> Ckpt`) |
+| :---: | :---: | :---: | ---: | :---: | :---: | ---: | :---: |
+| **`(1, 1)` Completo** | **`12 / 12`** (`CPU_SOC`, `IMEM`, `DMEM`) | **`0`** | `1270.8 ms` | `1991.9 -> 820.2 ms` (**`2.43×`**) | `1997.4 -> 1432.9 ms` (**`1.39×`**) | `-420.6 ms` | `52.14 s -> 39.26 s` |
+| **`(0, 0)` Base** | **`12 / 12`** (`Wrong_Result`, `Exception`, etc.) | **`0`** | `1057.4 ms` | `1596.5 -> 644.9 ms` (**`2.48×`**) | `1651.0 -> 1189.5 ms` (**`1.39×`**) | `-312.8 ms` | `43.19 s -> 32.60 s` |
+
+### Hallazgos clave y conclusiones
+- **Cierre de equivalencia en 4 estados:** liberar `resetn` sobre `@(posedge clk)` provocaba una carrera de `1` ciclo entre `soc.reset_cnt` y `tb.cycle_cnt` (`warmup=20911` vs `20912`), eliminada al esperar a `@(negedge clk)` (`t = 50 ns`). La captura de `u_bram.rdata`, `alu_out_q`, `instr_getq..instr_timer` y `sp_min`/`reg_used_mask` garantizó coincidencia exacta incluso en eventos de `imem_sbe`, `dmem_sbe`, `Wrong_Result` y `Exception` (`trap_latency = 4532`, `delta_cycles = -19532` en `(0,0)`).
+- **Ganancia real de rendimiento:** las corridas iniciadas desde `C/2` reducen su tiempo en un **`59–60 %`** (`2.43–2.48×` más rápidas), llevando el `overhead` medio respecto al *Golden Run* a valores negativos (`-420.6 ms` y `-312.8 ms`), con un coste fijo `t_snap_gen` de `~1.06–1.27 s` amortizable a `~11–13 ms`/corrida en campañas de `N = 100`.
+- **Verificación ejecutada:** `+TEST_SNAP=1` en `iverilog -g2001`, prueba `N=5` y validación pareada `validate_checkpoints.py` (`2 × 25` corridas en `(1,1)` y `(0,0)`) en Vivado XSim v2025.2 (`linux-workstation`), más `make lint`, compilación Python y comprobación de `29` columnas CSV tras el pulido final de comentarios.
+- **Pendiente:** commit de documentación y `logbook.md` en `feature/fi-xsim`, campaña oficial `N = 100` en `results/`, prueba con `N > 2` tramos (`--checkpoints 4`) y **P3 (CoreMark)**.

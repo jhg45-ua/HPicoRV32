@@ -5,5 +5,7 @@
   // Reglas de estilo de Verible
   "verible.arguments": [
     "--rules=-explicit-parameter-storage-type,-unpacked-dimensions-range-ordering"
-  ]
+  ],
+  "python-envs.defaultEnvManager": "ms-python.python:system",
+  "python-envs.defaultPackageManager": "ms-python.python:pip"
 }
