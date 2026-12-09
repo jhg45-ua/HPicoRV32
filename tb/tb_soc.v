@@ -71,8 +71,10 @@ module tb_soc;
       end
       $write("\n");
       $fflush;
-      last_uart_len = uart_len;
-      if (uart_len > 0) uart_line_cnt = uart_line_cnt + 1;
+      if (uart_len > 0) begin
+        last_uart_len <= uart_len;
+        uart_line_cnt <= uart_line_cnt + 1;
+      end
       uart_len = 0;
     end else if (uart_buf != 8'h0d) begin
       if (uart_len < 256) begin
@@ -154,7 +156,7 @@ module tb_soc;
     end
   end
 
-  // Límite de seguridad (100 ms @ 100 MHz)
+  // Límite de seguridad (200 ms @ 100 MHz)
   initial begin
     repeat (20000000) @(posedge clk);
     $display("\n[SIM FIN] Timeout alcanzado limpiamente sin trap.");
@@ -483,7 +485,6 @@ module tb_soc;
       wait (uut.sys_resetn === 1'b0);
       expect_trap = 1'b0;
       uart_len = 0;
-      last_uart_len = 0;
       repeat (10) @(posedge clk);
       @(negedge clk);
       resetn = 1'b1;
