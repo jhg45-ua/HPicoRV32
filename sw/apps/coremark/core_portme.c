@@ -36,6 +36,11 @@ volatile ee_s32 seed5_volatile = 0;
 
 /* 2. Temporización hardware mediante contador rdcycle de 32 bits */
 static inline CORETIMETYPE barebones_clock(void) {
+#ifdef SIM_FAST
+    // En campaña FI evitamos leer rdcycle: un +1 ciclo de ST_SCRUB en BRAM ECC
+    // alteraría total_time en cpuregs y provocaría falsos 'Latent' en regs_phys_match.
+    return 0u;
+#else
     CORETIMETYPE cycles;
     __asm__ volatile (
         ".option push\n\t"
@@ -45,6 +50,7 @@ static inline CORETIMETYPE barebones_clock(void) {
         : "=r"(cycles)
     );
     return cycles;
+#endif
 }
 
 static CORETIMETYPE start_time_val, stop_time_val;
