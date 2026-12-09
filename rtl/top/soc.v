@@ -1,15 +1,15 @@
 // =============================================================================
 // Proyecto:     HPicoRV32 (Hardened PicoRV32)
 // Módulo:       soc.v
-// Descripción:  Top-Level del SoC Harvard (IMEM 8 KB R/O, DMEM 8 KB R/W, W^X, ECC, UART y LEDs)
+// Descripción:  Top-Level del SoC Harvard (IMEM 32 KB R/O, DMEM 8 KB R/W, W^X, ECC, UART y LEDs)
 // Reloj/Reset:  clk (flanco subida, 100 MHz) | resetn (activo bajo)
 // =============================================================================
 
 `timescale 1 ns / 1 ps
 
 module soc #(
-    parameter integer IMEM_WORDS = 2048,  // 8 KB: 0x0000_0000 - 0x0000_1FFF
-    parameter integer DMEM_WORDS = 2048,  // 8 KB: 0x0000_2000 - 0x0000_3FFF
+    parameter integer IMEM_WORDS = 8192,  // 32 KB: 0x0000_0000 - 0x0000_7FFF
+    parameter integer DMEM_WORDS = 2048,  //  8 KB: 0x0000_8000 - 0x0000_9FFF
     parameter [0:0] ENABLE_TMR = 1'b1,  // TMR 2-de-3 en PC y control de CPU
     parameter [0:0] ENABLE_REG_ECC = 1'b1,  // ECC Hsiao (39,32) en cpuregs
     parameter [0:0] ENABLE_MEM_ECC = ENABLE_REG_ECC,  // ECC Hsiao (39,32) en IMEM y DMEM
@@ -155,7 +155,7 @@ module soc #(
   wire [              31:0] dmem_byte_off = mem_addr - DMEM_BASE;
   wire [DMEM_ADDR_BITS-1:0] dmem_word_addr = dmem_byte_off[DMEM_ADDR_BITS+1:2];
 
-  // IMEM: 8 KB con Hsiao SEC-DED (READ_ONLY=1 desde bus, pero con auto-scrubbing interno)
+  // IMEM: 32 KB por defecto con Hsiao SEC-DED (READ_ONLY=1 desde bus, pero con auto-scrubbing interno)
   bram_ecc #(
       .WORDS     (IMEM_WORDS),
       .ADDR_BITS (IMEM_ADDR_BITS),
