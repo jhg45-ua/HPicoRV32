@@ -18,6 +18,8 @@ set num_runs     [get_env FI_NUM_RUNS  100]
 set base_seed    [get_env FI_SEED      42]
 set targets_file [get_env FI_TARGETS   "../fi_targets/targets_tmr${cfg_tmr}_ecc${cfg_ecc}.tsv"]
 set out_csv      [get_env FI_OUT_CSV   "fi_xsim_tmr${cfg_tmr}_ecc${cfg_ecc}.csv"]
+set num_tramos   [get_env FI_CHECKPOINTS 2]
+set snap_table   {}
 
 # Alcance de inyección en BRAM y geometría física parametrizable (escalable p. ej. a CoreMark):
 # - FI_MEM_SCOPE="active": restringe IMEM/DMEM a secciones ALLOC del ELF + rango real de pila
@@ -104,15 +106,55 @@ proc inject_seu {path bit_idx} {
     return [list $old_bit $new_bit $width]
 }
 
-# Helper: reinicia, engancha fase (55 + 3 ns) y salta a target_cycle
-proc goto_cycle {target_cycle} {
+# Dispara save_snapshot(slot) en tb_fi_soc (asume estar parado 3 ns tras posedge clk)
+proc save_snap_slot {slot} {
+    set_value -radix unsigned /tb_fi_soc/snap_slot $slot
+    set_value -radix bin      /tb_fi_soc/snap_save_trig 1
+    run 1 ps
+    set_value -radix bin      /tb_fi_soc/snap_save_trig 0
+    if {[get_value -radix bin /tb_fi_soc/snap_ok] ne "1"} {
+        puts "ERROR: save_snapshot fallo en slot=$slot"
+        exit 1
+    }
+}
+
+# Reinicia, pasa el reset inicial (50 ns) y restaura snapshot en t=57..58 ns (misma fase que goto_cycle)
+proc load_snap_slot {slot} {
     restart
+    catch {remove_conditions -all}
+    run 57 ns
+    set_value -radix unsigned /tb_fi_soc/snap_slot $slot
+    set_value -radix bin      /tb_fi_soc/snap_load_trig 1
+    run 1 ns
+    set_value -radix bin      /tb_fi_soc/snap_load_trig 0
+    if {[get_value -radix bin /tb_fi_soc/snap_ok] ne "1"} {
+        puts "ERROR: load_snapshot fallo en slot=$slot"
+        exit 1
+    }
     setup_stop_triggers
-    run 58 ns
+}
+
+# Salta a target_cycle cargando el snapshot mas cercano <= target_cycle (o desde ciclo 0)
+proc goto_cycle {target_cycle} {
+    global snap_table
+    set best_slot -1
+    foreach entry $snap_table {
+        if {[lindex $entry 0] <= $target_cycle} {
+            set best_slot [lindex $entry 1]
+        }
+    }
+    if {$best_slot >= 0} {
+        load_snap_slot $best_slot
+    } else {
+        restart
+        setup_stop_triggers
+        run 58 ns
+    }
     set cur_c [get_value -radix unsigned /tb_fi_soc/cycle_cnt]
     if {$target_cycle > $cur_c} {
         run [expr {($target_cycle - $cur_c) * 10}] ns
     }
+    return $best_slot
 }
 
 # Helper: captura estado de arquitectura (PC + registros) para comparacion
@@ -181,6 +223,28 @@ if {$g_done != 1 || $g_trap != 0} {
 set win_len        [expr {$g_cycles - $g_warmup}]
 set timeout_cycles [expr {$g_cycles * 3}]
 
+# Generar N-1 snapshots limpios en una sola pasada continua desde ciclo 0
+set t_snap_gen_ms 0.0
+if {$num_tramos >= 2} {
+    file mkdir snaps
+    set t_sg0 [clock microseconds]
+    restart
+    setup_stop_triggers
+    run 58 ns
+    for {set k 1} {$k < $num_tramos} {incr k} {
+        set slot [expr {$k - 1}]
+        set c_cut [expr {$g_warmup + ($win_len * $k) / $num_tramos}]
+        set cur_c [get_value -radix unsigned /tb_fi_soc/cycle_cnt]
+        if {$c_cut > $cur_c} {
+            run [expr {($c_cut - $cur_c) * 10}] ns
+        }
+        set real_c [get_value -radix unsigned /tb_fi_soc/cycle_cnt]
+        save_snap_slot $slot
+        lappend snap_table [list $real_c $slot]
+    }
+    set t_snap_gen_ms [expr {([clock microseconds] - $t_sg0) / 1000.0}]
+}
+
 # Construir listas planas de palabras válidas en IMEM y DMEM:
 # usamos arrays asociativos (imem_seen/dmem_seen) para deduplicar posibles solapes entre
 # secciones estáticas y pila dinámica, garantizando muestreo uniforme sobre la lista ordenada
@@ -232,6 +296,12 @@ puts [format {  Objetivos: CPU_SOC=%d bits (cpuregs activos=%d/31 [%.1f%%] mask=
     $num_imem_words $imem_total_words $imem_pct $mem_bits \
     $num_dmem_words $dmem_total_words $dmem_pct $mem_bits]
 puts "  CSV:       $out_csv"
+if {[llength $snap_table] > 0} {
+    puts [format {  Checkpts:  %d tramos (%d snapshots generados en %.2f ms): %s} \
+        $num_tramos [llength $snap_table] $t_snap_gen_ms $snap_table]
+} else {
+    puts "  Checkpts:  desactivados (arranque desde ciclo 0)"
+}
 
 # 4. Abrir CSV e inicializar contadores y métricas de resumen
 set csv_fp [open $out_csv w]
