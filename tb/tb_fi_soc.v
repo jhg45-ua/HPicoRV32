@@ -550,4 +550,130 @@ module tb_fi_soc #(
     load_snapshot(snap_slot);
   end
 
+  // ===========================================================================
+  // Autotest rápido (+TEST_SNAP=1): Golden continuo vs. restaurado en C/2
+  // ===========================================================================
+  localparam integer SNAP_REG_W = ENABLE_REG_ECC ? 39 : 32;
+  localparam integer SNAP_MEM_W = ENABLE_MEM_ECC ? 39 : 32;
+
+  reg                      test_snap_en;
+  integer                  t_i;
+  integer                  t_err;
+  reg     [          31:0] ref_cycles;
+  reg     [          31:0] ref_pc;
+  reg     [          31:0] ref_sp_min;
+  reg     [          31:0] ref_reg_mask;
+  reg     [          31:0] snap_c;
+  reg     [           7:0] ref_ulen;
+  reg     [         511:0] ref_ubytes;
+  reg     [SNAP_REG_W-1:0] ref_regs     [  0:31];
+  reg     [SNAP_MEM_W-1:0] ref_dmem     [0:2047];
+
+  initial begin
+    test_snap_en = 1'b0;
+    if ($value$plusargs("TEST_SNAP=%d", test_snap_en) && test_snap_en) begin
+      // --- Fase 1: Golden continuo desde ciclo 0 hasta done_flag ---
+      wait (resetn === 1'b1);
+      while (!done_flag && !trap_flag && (cycle_cnt < 32'd200000)) @(posedge clk);
+      #3;
+      if (!done_flag || trap_flag) begin
+        $display("ERROR [TEST_SNAP]: Golden fallo (done=%0d trap=%0d)", done_flag, trap_flag);
+        $finish;
+      end
+      ref_cycles   = cycle_cnt;
+      ref_pc       = uut.cpu.reg_pc;
+      ref_sp_min   = sp_min;
+      ref_reg_mask = reg_used_mask;
+      ref_ulen     = uart_len;
+      ref_ubytes   = uart_bytes;
+      for (t_i = 0; t_i < 32; t_i = t_i + 1) ref_regs[t_i] = uut.cpu.cpuregs[t_i];
+      for (t_i = 0; t_i < 2048; t_i = t_i + 1) ref_dmem[t_i] = uut.dmem.u_bram.mem[t_i];
+
+      // Punto de corte exacto a mitad de la ventana activa (C/2)
+      snap_c = warmup_cycle + ((ref_cycles - warmup_cycle) / 32'd2);
+
+      // --- Fase 2: Reinicio limpio, avance hasta C/2 y volcado del snapshot ---
+      for (t_i = 0; t_i < 2048; t_i = t_i + 1) uut.dmem.u_bram.mem[t_i] = 0;
+      for (t_i = 0; t_i < 32; t_i = t_i + 1) uut.cpu.cpuregs[t_i] = 0;
+      @(negedge clk);
+      resetn = 1'b0;
+      repeat (5) @(posedge clk);
+      resetn = 1'b1;
+
+      while (cycle_cnt < snap_c) @(posedge clk);
+      #3;
+      snap_slot      = 8'd0;
+      snap_save_trig = 1'b1;
+      #1;
+      snap_save_trig = 1'b0;
+      if (!snap_ok) begin
+        $display("ERROR [TEST_SNAP]: save_snapshot fallo en ciclo %0d", snap_c);
+        $finish;
+      end
+
+      // --- Fase 3: Reinicio + borrado total de memorias + restauracion + fin ---
+      @(negedge clk);
+      resetn = 1'b0;
+      repeat (5) @(posedge clk);
+      resetn = 1'b1;
+      // Borramos IMEM, DMEM y cpuregs para garantizar que load_snapshot los repone todos
+      for (t_i = 0; t_i < 2048; t_i = t_i + 1) uut.imem.u_bram.mem[t_i] = 0;
+      for (t_i = 0; t_i < 2048; t_i = t_i + 1) uut.dmem.u_bram.mem[t_i] = 0;
+      for (t_i = 0; t_i < 32; t_i = t_i + 1) uut.cpu.cpuregs[t_i] = 0;
+
+      @(posedge clk);
+      #2;  // Misma fase que XSim (2 ns tras posedge clk, 8 ns antes del siguiente flanco)
+      snap_slot      = 8'd0;
+      snap_load_trig = 1'b1;
+      #1;
+      snap_load_trig = 1'b0;
+      if (!snap_ok) begin
+        $display("ERROR [TEST_SNAP]: load_snapshot fallo");
+        $finish;
+      end
+
+      while (!done_flag && !trap_flag && (cycle_cnt < ref_cycles + 32'd100)) @(posedge clk);
+      #3;
+
+      // --- Fase 4: Comparacion bit a bit en 4 estados (===) ---
+      t_err = 0;
+      if (cycle_cnt !== ref_cycles) begin
+        $display("DIFF cycle_cnt: %0d vs %0d", cycle_cnt, ref_cycles);
+        t_err = t_err + 1;
+      end
+      if (uut.cpu.reg_pc !== ref_pc) begin
+        $display("DIFF reg_pc: 0x%08h vs 0x%08h", uut.cpu.reg_pc, ref_pc);
+        t_err = t_err + 1;
+      end
+      if (uart_len !== ref_ulen || uart_bytes !== ref_ubytes) begin
+        $display("DIFF UART: len=%0d vs %0d", uart_len, ref_ulen);
+        t_err = t_err + 1;
+      end
+      if (sp_min !== ref_sp_min || reg_used_mask !== ref_reg_mask) begin
+        $display("DIFF perfilado: sp_min=0x%08h(ref 0x%08h) mask=0x%08h(ref 0x%08h)", sp_min,
+                 ref_sp_min, reg_used_mask, ref_reg_mask);
+        t_err = t_err + 1;
+      end
+      for (t_i = 1; t_i < 32; t_i = t_i + 1) begin
+        if (uut.cpu.cpuregs[t_i] !== ref_regs[t_i]) begin
+          $display("DIFF cpuregs[%0d]: 0x%h vs 0x%h", t_i, uut.cpu.cpuregs[t_i], ref_regs[t_i]);
+          t_err = t_err + 1;
+        end
+      end
+      for (t_i = 0; t_i < 2048; t_i = t_i + 1) begin
+        if (uut.dmem.u_bram.mem[t_i] !== ref_dmem[t_i]) begin
+          $display("DIFF dmem[%0d]: 0x%h vs 0x%h", t_i, uut.dmem.u_bram.mem[t_i], ref_dmem[t_i]);
+          t_err = t_err + 1;
+        end
+      end
+
+      if (t_err == 0)
+        $display(
+            "PASS [TEST_SNAP]: 0 diferencias bit a bit (C_snap=%0d -> final=%0d)", snap_c, cycle_cnt
+        );
+      else $display("FAIL [TEST_SNAP]: %0d diferencias encontradas", t_err);
+      $finish;
+    end
+  end
+
 endmodule
