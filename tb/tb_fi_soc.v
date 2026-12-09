@@ -17,6 +17,12 @@
 `ifndef DEF_ENABLE_MEM_ECC
 `define DEF_ENABLE_MEM_ECC `DEF_ENABLE_REG_ECC
 `endif
+`ifndef DEF_IMEM_WORDS
+`define DEF_IMEM_WORDS 8192
+`endif
+`ifndef DEF_DMEM_WORDS
+`define DEF_DMEM_WORDS 2048
+`endif
 
 // Lista única de FFs escalares del SoC + TB (patrón X-macro: mismo orden en save y load).
 // Incluye u_bram.rdata (salida síncrona de BRAM), alu_out_q, instr_getq..instr_timer
@@ -232,6 +238,8 @@
   `SNAP_ITEM(uart_len)
 
 module tb_fi_soc #(
+    parameter integer IMEM_WORDS = `DEF_IMEM_WORDS,
+    parameter integer DMEM_WORDS = `DEF_DMEM_WORDS,
     parameter [0:0] ENABLE_TMR = `DEF_ENABLE_TMR,
     parameter [0:0] ENABLE_REG_ECC = `DEF_ENABLE_REG_ECC,
     parameter [0:0] ENABLE_MEM_ECC = `DEF_ENABLE_MEM_ECC,
@@ -249,6 +257,8 @@ module tb_fi_soc #(
   reg         ser_rx = 1'b1;  // Línea UART en reposo = '1'
 
   soc #(
+      .IMEM_WORDS    (IMEM_WORDS),
+      .DMEM_WORDS    (DMEM_WORDS),
       .ENABLE_TMR    (ENABLE_TMR),
       .ENABLE_REG_ECC(ENABLE_REG_ECC),
       .ENABLE_MEM_ECC(ENABLE_MEM_ECC),
@@ -406,14 +416,16 @@ module tb_fi_soc #(
   end
 
   // Modo de prueba directa (golden run) sin script TCL: +STANDALONE
-  integer idx;
-  integer reg_used_cnt;
-  reg     standalone_en;
+  integer        idx;
+  integer        reg_used_cnt;
+  reg            standalone_en;
+  reg     [31:0] max_cycles;
   initial begin
     standalone_en = 1'b0;
     if ($value$plusargs("STANDALONE=%d", standalone_en) && standalone_en) begin
+      if (!$value$plusargs("MAX_CYCLES=%d", max_cycles)) max_cycles = 32'd10000000;
       wait (resetn === 1'b1);
-      while (!done_flag && !trap_flag && (cycle_cnt < 32'd200000)) begin
+      while (!done_flag && !trap_flag && (cycle_cnt < max_cycles)) begin
         @(posedge clk);
       end
       $display("=== GOLDEN STANDALONE (TMR=%0d, REG_ECC=%0d, MEM_ECC=%0d) ===", ENABLE_TMR,
@@ -496,9 +508,9 @@ module tb_fi_soc #(
       if (snap_fd == 0) begin
         $display("ERROR [SNAP]: no se pudo crear %0s (existe la carpeta snaps/?)", snap_fn_ff);
       end else begin
-`define SNAP_ITEM(sig) $fwrite(snap_fd, "%b\n", sig);
+        `define SNAP_ITEM(sig) $fwrite(snap_fd, "%b\n", sig);
         `SNAP_FF_LIST
-`undef SNAP_ITEM
+        `undef SNAP_ITEM
         // Buffer UART (512b) troceado en 16 palabras de 32b para líneas cortas y seguras
         for (snap_i = 0; snap_i < 16; snap_i = snap_i + 1) begin
           $fwrite(snap_fd, "%b\n", uart_bytes[32*snap_i+:32]);
@@ -533,11 +545,11 @@ module tb_fi_soc #(
         $readmemh(snap_fn_regs, uut.cpu.cpuregs);
 
         // 2. Flip-flops escalares (misma macro SNAP_FF_LIST -> orden 100% idéntico)
-`define SNAP_ITEM(s) \
+        `define SNAP_ITEM(s) \
   snap_rc = $fscanf(snap_fd, "%b\n", s); \
   if (snap_rc != 1) snap_err = 1'b1;
         `SNAP_FF_LIST
-`undef SNAP_ITEM
+        `undef SNAP_ITEM
         for (snap_i = 0; snap_i < 16; snap_i = snap_i + 1) begin
           snap_rc = $fscanf(snap_fd, "%b\n", snap_tmp32);
           if (snap_rc != 1) snap_err = 1'b1;
@@ -576,15 +588,17 @@ module tb_fi_soc #(
   reg     [          31:0] snap_c;
   reg     [           7:0] ref_ulen;
   reg     [         511:0] ref_ubytes;
-  reg     [SNAP_REG_W-1:0] ref_regs     [  0:31];
-  reg     [SNAP_MEM_W-1:0] ref_dmem     [0:2047];
+  reg     [SNAP_REG_W-1:0] ref_regs        [          0:31];
+  reg     [SNAP_MEM_W-1:0] ref_dmem        [0:DMEM_WORDS-1];
+  reg     [          31:0] snap_max_cycles;
 
   initial begin
     test_snap_en = 1'b0;
     if ($value$plusargs("TEST_SNAP=%d", test_snap_en) && test_snap_en) begin
+      if (!$value$plusargs("MAX_CYCLES=%d", snap_max_cycles)) snap_max_cycles = 32'd10000000;
       // --- Fase 1: Golden continuo desde ciclo 0 hasta done_flag ---
       wait (resetn === 1'b1);
-      while (!done_flag && !trap_flag && (cycle_cnt < 32'd200000)) @(posedge clk);
+      while (!done_flag && !trap_flag && (cycle_cnt < snap_max_cycles)) @(posedge clk);
       #3;
       if (!done_flag || trap_flag) begin
         $display("ERROR [TEST_SNAP]: Golden fallo (done=%0d trap=%0d)", done_flag, trap_flag);
@@ -599,13 +613,13 @@ module tb_fi_soc #(
       ref_ulen     = uart_len;
       ref_ubytes   = uart_bytes;
       for (t_i = 0; t_i < 32; t_i = t_i + 1) ref_regs[t_i] = uut.cpu.cpuregs[t_i];
-      for (t_i = 0; t_i < 2048; t_i = t_i + 1) ref_dmem[t_i] = uut.dmem.u_bram.mem[t_i];
+      for (t_i = 0; t_i < DMEM_WORDS; t_i = t_i + 1) ref_dmem[t_i] = uut.dmem.u_bram.mem[t_i];
 
       // Punto de corte exacto a mitad de la ventana activa (C/2)
       snap_c = warmup_cycle + ((ref_cycles - warmup_cycle) / 32'd2);
 
       // --- Fase 2: Reinicio limpio, avance hasta C/2 y volcado del snapshot ---
-      for (t_i = 0; t_i < 2048; t_i = t_i + 1) uut.dmem.u_bram.mem[t_i] = 0;
+      for (t_i = 0; t_i < DMEM_WORDS; t_i = t_i + 1) uut.dmem.u_bram.mem[t_i] = 0;
       for (t_i = 0; t_i < 32; t_i = t_i + 1) uut.cpu.cpuregs[t_i] = 0;
       @(negedge clk);
       resetn = 1'b0;
@@ -633,8 +647,8 @@ module tb_fi_soc #(
       @(negedge clk);
       resetn = 1'b1;
       // Borramos IMEM, DMEM y cpuregs para garantizar que load_snapshot los repone todos
-      for (t_i = 0; t_i < 2048; t_i = t_i + 1) uut.imem.u_bram.mem[t_i] = 0;
-      for (t_i = 0; t_i < 2048; t_i = t_i + 1) uut.dmem.u_bram.mem[t_i] = 0;
+      for (t_i = 0; t_i < IMEM_WORDS; t_i = t_i + 1) uut.imem.u_bram.mem[t_i] = 0;
+      for (t_i = 0; t_i < DMEM_WORDS; t_i = t_i + 1) uut.dmem.u_bram.mem[t_i] = 0;
       for (t_i = 0; t_i < 32; t_i = t_i + 1) uut.cpu.cpuregs[t_i] = 0;
 
       @(posedge clk);
@@ -678,7 +692,7 @@ module tb_fi_soc #(
           t_err = t_err + 1;
         end
       end
-      for (t_i = 0; t_i < 2048; t_i = t_i + 1) begin
+      for (t_i = 0; t_i < DMEM_WORDS; t_i = t_i + 1) begin
         if (uut.dmem.u_bram.mem[t_i] !== ref_dmem[t_i]) begin
           $display("DIFF dmem[%0d]: 0x%h vs 0x%h", t_i, uut.dmem.u_bram.mem[t_i], ref_dmem[t_i]);
           t_err = t_err + 1;
