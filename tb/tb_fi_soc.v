@@ -262,6 +262,7 @@ module tb_fi_soc #(
   initial begin
     resetn = 1'b0;
     repeat (5) @(posedge clk);
+    @(negedge clk);
     resetn = 1'b1;
   end
 
@@ -438,9 +439,9 @@ module tb_fi_soc #(
   // En Vivado XSim (VIVADO_MEM_INIT, cwd=build/xsim) guarda en build/xsim/snaps/;
   // en iverilog/Verilator (cwd=raíz del repo) guarda en build/snaps/.
 `ifdef VIVADO_MEM_INIT
-  localparam [8*7-1:0] SNAP_PREFIX = "snap/s";
+  localparam [8*7-1:0] SNAP_PREFIX = "snaps/s";
 `else
-  localparam [8*13-1:0] SNAP_PREFIX = "build/snap/s";
+  localparam [8*13-1:0] SNAP_PREFIX = "build/snaps/s";
 `endif
 
   // Puertos de disparo controlados desde Tcl via set_value (0->1)
@@ -580,7 +581,9 @@ module tb_fi_soc #(
         $display("ERROR [TEST_SNAP]: Golden fallo (done=%0d trap=%0d)", done_flag, trap_flag);
         $finish;
       end
-      ref_cycles   = cycle_cnt;
+      ref_cycles = cycle_cnt;
+      $display("[F1 Golden]   warmup=%0d cycle_cnt=%0d cpu_count_cycle=%0d", warmup_cycle,
+               cycle_cnt, uut.cpu.count_cycle[31:0]);
       ref_pc       = uut.cpu.reg_pc;
       ref_sp_min   = sp_min;
       ref_reg_mask = reg_used_mask;
@@ -598,12 +601,15 @@ module tb_fi_soc #(
       @(negedge clk);
       resetn = 1'b0;
       repeat (5) @(posedge clk);
+      @(negedge clk);
       resetn = 1'b1;
 
       while (cycle_cnt < snap_c) @(posedge clk);
       #3;
       snap_slot      = 8'd0;
       snap_save_trig = 1'b1;
+      $display("[F2 Save]     warmup=%0d cycle_cnt=%0d cpu_count_cycle=%0d", warmup_cycle,
+               cycle_cnt, uut.cpu.count_cycle[31:0]);
       #1;
       snap_save_trig = 1'b0;
       if (!snap_ok) begin
@@ -615,6 +621,7 @@ module tb_fi_soc #(
       @(negedge clk);
       resetn = 1'b0;
       repeat (5) @(posedge clk);
+      @(negedge clk);
       resetn = 1'b1;
       // Borramos IMEM, DMEM y cpuregs para garantizar que load_snapshot los repone todos
       for (t_i = 0; t_i < 2048; t_i = t_i + 1) uut.imem.u_bram.mem[t_i] = 0;
@@ -637,6 +644,8 @@ module tb_fi_soc #(
 
       // --- Fase 4: Comparacion bit a bit en 4 estados (===) ---
       t_err = 0;
+      $display("[F3 Restored] warmup=%0d cycle_cnt=%0d cpu_count_cycle=%0d", warmup_cycle,
+               cycle_cnt, uut.cpu.count_cycle[31:0]);
       if (cycle_cnt !== ref_cycles) begin
         $display("DIFF cycle_cnt: %0d vs %0d", cycle_cnt, ref_cycles);
         t_err = t_err + 1;
