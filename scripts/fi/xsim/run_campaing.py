@@ -107,6 +107,8 @@ def main():
     ap.add_argument("--skip-build", action="store_true", help="Reutiliza xvlog/xelab si ya existen")
     ap.add_argument("--mem-scope", choices=("active", "full"), default="active",
                     help="Ventana de inyección en BRAM: active (.elf + pila) o full (toda la BRAM) (def: active)")
+    ap.add_argument("-k", "--checkpoints", type=int, default=2,
+                help="Tramos de checkpoint: 0/1=off, 2=mitades (C/2), N=N tramos (def: 2)")
     args = ap.parse_args()
 
     configs = parse_configs(args.configs)
@@ -116,7 +118,7 @@ def main():
     XSIM_DIR.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"=== HPicoRV32 XSim Ablation | APP={args.app} | N={args.runs} | seed={args.seed} | mem={args.mem_scope} | configs={configs} ===")
+    print(f"=== HPicoRV32 XSim Ablation | APP={args.app} | N={args.runs} | seed={args.seed} | mem={args.mem_scope} | ckpt={args.checkpoints} | configs={configs} ===")
     print(f"    Salida: {out_dir}\n")
 
     # 1. Generar los 4 catálogos TSV (CPU/SoC)
@@ -174,6 +176,7 @@ def main():
             # Controla la ventana de muestreo en BRAM (active = .elf + pila; full = toda la BRAM)
             "FI_MEM_SCOPE": args.mem_scope,
             "FI_MEM_RANGES": str(mem_ranges_path),
+            "FI_CHECKPOINTS": str(args.checkpoints),
         })
         if csv_path.exists():
             csv_path.unlink()

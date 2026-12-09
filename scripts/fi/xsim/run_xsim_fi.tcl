@@ -11,13 +11,13 @@ proc get_env {name default_val} {
     return $default_val
 }
 
-set cfg_tmr      [get_env FI_TMR       1]
-set cfg_ecc      [get_env FI_ECC       1]
+set cfg_tmr      [get_env FI_TMR         1]
+set cfg_ecc      [get_env FI_ECC         1]
 set mem_bits     [expr {$cfg_ecc ? 39 : 32}]
-set num_runs     [get_env FI_NUM_RUNS  100]
-set base_seed    [get_env FI_SEED      42]
-set targets_file [get_env FI_TARGETS   "../fi_targets/targets_tmr${cfg_tmr}_ecc${cfg_ecc}.tsv"]
-set out_csv      [get_env FI_OUT_CSV   "fi_xsim_tmr${cfg_tmr}_ecc${cfg_ecc}.csv"]
+set num_runs     [get_env FI_NUM_RUNS    100]
+set base_seed    [get_env FI_SEED        42]
+set targets_file [get_env FI_TARGETS     "../fi_targets/targets_tmr${cfg_tmr}_ecc${cfg_ecc}.tsv"]
+set out_csv      [get_env FI_OUT_CSV     "fi_xsim_tmr${cfg_tmr}_ecc${cfg_ecc}.csv"]
 set num_tramos   [get_env FI_CHECKPOINTS 2]
 set snap_table   {}
 
@@ -186,7 +186,7 @@ proc print_stat {label vals unit} {
     puts [format {  %-22s n=%3d | avg=%8.2f %-3s | min=%g | max=%g} $label $n $avg $unit $vmin $vmax]
 }
 
-# 3. Golden Run 
+# 3. Golden Run
 
 # Preparamos triggers de parada y medimos t_ej (Golden Run wall-clock en us)
 set t_campaign_start [clock milliseconds]
@@ -305,7 +305,7 @@ if {[llength $snap_table] > 0} {
 
 # 4. Abrir CSV e inicializar contadores y métricas de resumen
 set csv_fp [open $out_csv w]
-puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us,golden_cycles,overhead_us"
+puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us,golden_cycles,overhead_us,snap_slot"
 
 # 5. Bucle principal de 1-SEU (sorteo independiente de 1/3 por ejecuccion)
 # cnt -> resultados globales por categoria; btot/bcat/bscrub -> desglose por bloque (CPU_SOC, IMEM, DMEM)
@@ -365,10 +365,10 @@ for {set r 0} {$r < $num_runs} {incr r} {
     # Ciclo de inyeccion aleatorio dentro de la ventana de ejecucion (warmup..done)
     set inj_cycle [expr {$g_warmup + int(rand() * $win_len)}]
 
-    # Vamos al ciclo de inyeccion, inyectamos el bit flip y si es IMEM/DMEM, leemos el valor inyectado para comparacion posterior.
-    # Marcas de tiempo P1 (us): t_pre_start (restart->inj_cycle), t_inj_start (Tcl), t_post_start (reanudacion)
+    # Vamos al ciclo de inyeccion (desde snapshot mas cercano <= inj_cycle o desde 0) e inyectamos el SEU.
+    # Marcas de tiempo P1 (us): t_pre_start (restart/load->inj_cycle), t_inj_start (Tcl), t_post_start (reanudacion)
     set t_pre_start [clock microseconds]
-    goto_cycle $inj_cycle
+    set used_snap   [goto_cycle $inj_cycle]
     set t_inj_start [clock microseconds]
     inject_seu $wpath $bit
     set val_inj ""
@@ -478,18 +478,18 @@ for {set r 0} {$r < $num_runs} {incr r} {
         lappend list_detect $detect_latency
         if {[info exists det_cnt($det_src)]} { incr det_cnt($det_src) } else { set det_cnt($det_src) 1 }
     }
-    if {$trap_latency >= 0} { lappend list_trap $trap_latency } 
+    if {$trap_latency >= 0} { lappend list_trap $trap_latency }
 
     puts $csv_fp [join [list \
         $run_id $cfg_tmr $cfg_ecc $base_seed $block $domain $tlabel $bit $inj_cycle \
         $outcome $uart_match $regs_phys_match $pc_match $f_cause $scrubbed $det_src \
         $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms \
         $g_ej_us $t_pre_inj_us $t_inj_us $t_post_inj_us $t_ej_faulty_us \
-        $g_cycles $overhead_us] ","]
+        $g_cycles $overhead_us $used_snap] ","]
     flush $csv_fp
 
-    puts [format {  [%3d/%3d] %-7s %-18s b=%2d @%5d -> %-12s det=%-8s(%5d) dCyc=%+4d trap=%5d %4dms} \
-        $run_id $num_runs $block $tlabel $bit $inj_cycle $outcome $det_src $detect_latency $delta_cycles $trap_latency $wall_ms]
+    puts [format {  [%3d/%3d] %-7s %-18s b=%2d @%5d (s=%2d) -> %-12s det=%-8s(%5d) dCyc=%+4d trap=%5d %4dms} \
+        $run_id $num_runs $block $tlabel $bit $inj_cycle $used_snap $outcome $det_src $detect_latency $delta_cycles $trap_latency $wall_ms]
 }
 
 close $csv_fp
@@ -525,6 +525,9 @@ if {[array size det_cnt] == 0} {
 
 puts "\nMetricas temporales:"
 puts [format {  %-22s        %8.2f ms  (Golden Run sin inyeccion)} "t_ej (Golden)" $g_ej_ms]
+if {[llength $snap_table] > 0} {
+    puts [format {  %-22s        %8.2f ms  (%d snapshots)} "t_snap_gen" $t_snap_gen_ms [llength $snap_table]]
+}
 print_stat "t_ej_faulty"            $list_t_faulty_ms "ms"
 print_stat "  |- t_pre_inj"         $list_t_pre_ms    "ms"
 print_stat "  |- t_inj (Tcl)"       $list_t_inj_us    "us"
