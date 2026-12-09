@@ -3,6 +3,7 @@
 Uso:
   python3 scripts/fi/xsim/run_campaing.py --runs 100 --seed 42
   python3 scripts/fi/xsim/run_campaing.py --runs 5 --configs 0,0 1,1
+  python3 scripts/fi/xsim/run_campaing.py --runs 100 --seed 42 --mem-scope active|full
 """
 
 import argparse
@@ -54,6 +55,7 @@ def parse_configs(raw_configs):
     return pairs
 
 def print_summary(results):
+    """Imprime tabla comparativa Travessini y métricas temporales P1 (t_ej vs t_flt)."""
     print("\n" + "=" * 108)
     print("TABLA COMPARATIVA DE ABLACIÓN (Travessini — 1-SEU XSim)")
     print("=" * 108)
@@ -73,10 +75,12 @@ def print_summary(results):
             d = int(r["detect_latency"])
             if d >= 0:
                 det_vals.append(d)
+            # Usa t_ej_faulty_us (P1) si está presente; respaldo en wall_ms para CSV anteriores
             if r.get("t_ej_faulty_us"):
                 flt_vals.append(int(r["t_ej_faulty_us"]) / 1000.0)
             else:
                 flt_vals.append(float(r["wall_ms"]))
+            # golden_us es constante en todas las filas de la misma configuración
             if golden_ms is None and r.get("golden_us"):
                 golden_ms = int(r["golden_us"]) / 1000.0
         det_str = f"{sum(det_vals)/len(det_vals):.1f}" if det_vals else "-"
@@ -139,7 +143,7 @@ def main():
         run_cmd(["make", "sw", f"APP={args.app}", f"SIM_FAST={args.sim_fast}", f"ECC={ecc}"])
         shutil.copyfile(REPO_ROOT / "build/firmware.hex", XSIM_DIR / "firmware.hex")
 
-        # Extraer rangos estáticos activos de IMEM/DMEM desde el .elf
+        # Extraer rangos estáticos activos de IMEM/DMEM desde el .elf (se genera siempre para consultar uso)
         mem_ranges_path = REPO_ROOT / "build/fi_targets" / f"mem_ranges_{args.app}.tsv"
         run_cmd([
             sys.executable, REPO_ROOT / "scripts/fi/gen_mem_ranges.py",
@@ -167,6 +171,7 @@ def main():
             "FI_SEED": str(args.seed),
             "FI_TARGETS": str(targets_path),
             "FI_OUT_CSV": str(csv_path),
+            # Controla la ventana de muestreo en BRAM (active = .elf + pila; full = toda la BRAM)
             "FI_MEM_SCOPE": args.mem_scope,
             "FI_MEM_RANGES": str(mem_ranges_path),
         })

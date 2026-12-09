@@ -19,12 +19,15 @@ set base_seed    [get_env FI_SEED      42]
 set targets_file [get_env FI_TARGETS   "../fi_targets/targets_tmr${cfg_tmr}_ecc${cfg_ecc}.tsv"]
 set out_csv      [get_env FI_OUT_CSV   "fi_xsim_tmr${cfg_tmr}_ecc${cfg_ecc}.csv"]
 
-set mem_scope       [get_env FI_MEM_SCOPE    "active"]
-set mem_ranges_file [get_env FI_MEM_RANGES   "../fi_targets/mem_ranges.tsv"]
-set imem_total_words [get_env FI_IMEM_WORDS  2048]
-set dmem_total_words [get_env FI_DMEM_WORDS  2048]
-set dmem_base       [get_env FI_DMEM_BASE    0x2000]
-set dmem_end        [expr {$dmem_base + ($dmem_total_words * 4)}]
+# Alcance de inyección en BRAM y geometría física parametrizable (escalable p. ej. a CoreMark):
+# - FI_MEM_SCOPE="active": restringe IMEM/DMEM a secciones ALLOC del ELF + rango real de pila
+# - FI_MEM_SCOPE="full":   cubre todas las palabras físicas de IMEM y DMEM
+set mem_scope        [get_env FI_MEM_SCOPE    "active"]
+set mem_ranges_file  [get_env FI_MEM_RANGES   "../fi_targets/mem_ranges.tsv"]
+set imem_total_words [get_env FI_IMEM_WORDS   2048]
+set dmem_total_words [get_env FI_DMEM_WORDS   2048]
+set dmem_base        [get_env FI_DMEM_BASE    0x2000]
+set dmem_end         [expr {$dmem_base + ($dmem_total_words * 4)}]
 
 if {$mem_scope eq "active" && ![file exists $mem_ranges_file]} {
     puts "ERROR: No existe $mem_ranges_file (necesario para FI_MEM_SCOPE=active)."
@@ -143,7 +146,7 @@ proc print_stat {label vals unit} {
 
 # 3. Golden Run 
 
-# Preparamos triggers de parada y ejecutamos hasta el final (done_flag=1 o trap_flag=1)
+# Preparamos triggers de parada y medimos t_ej (Golden Run wall-clock en us)
 set t_campaign_start [clock milliseconds]
 setup_stop_triggers
 set t_golden_start [clock microseconds]
@@ -151,7 +154,8 @@ run 2000 us
 set g_ej_us [expr {[clock microseconds] - $t_golden_start}]
 set g_ej_ms [expr {$g_ej_us / 1000.0}]
 
-# g(olden)_var
+# g(olden)_var: oráculo funcional, uso real de pila (sp_min) y perfilado de cpuregs (x1..x31)
+# Nota: reg_used_mask solo perfila la ocupación de registros; no recorta el catálogo CPU_SOC
 set g_done   [get_value -radix unsigned /tb_fi_soc/done_flag]
 set g_trap   [get_value -radix unsigned /tb_fi_soc/trap_flag]
 set g_warmup [get_value -radix unsigned /tb_fi_soc/warmup_cycle]
@@ -177,7 +181,9 @@ if {$g_done != 1 || $g_trap != 0} {
 set win_len        [expr {$g_cycles - $g_warmup}]
 set timeout_cycles [expr {$g_cycles * 3}]
 
-# Construir listas de palabras válidas en IMEM y DMEM (active = ELF + pila real; full = toda la BRAM)
+# Construir listas planas de palabras válidas en IMEM y DMEM:
+# usamos arrays asociativos (imem_seen/dmem_seen) para deduplicar posibles solapes entre
+# secciones estáticas y pila dinámica, garantizando muestreo uniforme sobre la lista ordenada
 array set imem_seen {}
 array set dmem_seen {}
 if {$mem_scope eq "full"} {
@@ -227,25 +233,12 @@ puts [format {  Objetivos: CPU_SOC=%d bits (cpuregs activos=%d/31 [%.1f%%] mask=
     $num_dmem_words $dmem_total_words $dmem_pct $mem_bits]
 puts "  CSV:       $out_csv"
 
-# 4. Abrir CSV y contadores de resumen
+# 4. Abrir CSV e inicializar contadores y métricas de resumen
 set csv_fp [open $out_csv w]
 puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us,golden_cycles,overhead_us"
-array set cnt {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
-array set det_cnt {}
-foreach b {CPU_SOC IMEM DMEM} {
-    set btot($b) 0
-    set bscrub($b) 0
-    foreach c {No_Effect Latent Wrong_Result Timed_Out Exception} {
-        set bcat($b,$c) 0
-    }
-}
-set list_wall   {}
-set list_dcyc   {}
-set list_detect {}
-set list_trap   {}
 
 # 5. Bucle principal de 1-SEU (sorteo independiente de 1/3 por ejecuccion)
-# cnt -> contador de resultados por categoria; bcnt -> contador de resultados por dominio (CPU_SOC, IMEM, DMEM)
+# cnt -> resultados globales por categoria; btot/bcat/bscrub -> desglose por bloque (CPU_SOC, IMEM, DMEM)
 array set cnt {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
 array set det_cnt {}
 foreach b {CPU_SOC IMEM DMEM} {
@@ -255,6 +248,7 @@ foreach b {CPU_SOC IMEM DMEM} {
         set bcat($b,$c) 0
     }
 }
+# Listas de tiempos/latencias de resumen (P1: wall_ms + desglose t_pre_inj/t_inj/t_post_inj/overhead)
 set list_wall   {}
 set list_dcyc   {}
 set list_detect {}
@@ -301,7 +295,8 @@ for {set r 0} {$r < $num_runs} {incr r} {
     # Ciclo de inyeccion aleatorio dentro de la ventana de ejecucion (warmup..done)
     set inj_cycle [expr {$g_warmup + int(rand() * $win_len)}]
 
-    # Vamos al ciclo de inyeccion, inyectamos el bit flip y y si es IMEM/DMEM, leemos el valor inyectado para comparacion posterior
+    # Vamos al ciclo de inyeccion, inyectamos el bit flip y si es IMEM/DMEM, leemos el valor inyectado para comparacion posterior.
+    # Marcas de tiempo P1 (us): t_pre_start (restart->inj_cycle), t_inj_start (Tcl), t_post_start (reanudacion)
     set t_pre_start [clock microseconds]
     goto_cycle $inj_cycle
     set t_inj_start [clock microseconds]
@@ -340,6 +335,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
         run [expr {($timeout_cycles - $cur_c) * 10}] ns
     }
 
+    # Desglose temporal P1 en us: t_ej_faulty = t_pre_inj + t_inj + t_post_inj; overhead = t_ej_faulty - t_ej
     set t_post_end     [clock microseconds]
     set t_pre_inj_us   [expr {$t_inj_start  - $t_pre_start}]
     set t_inj_us       [expr {$t_post_start - $t_inj_start}]
@@ -362,7 +358,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
     set f_arch   [capture_arch_state]
     set pc_match [expr {[lindex $f_arch 0] eq $g_pc ? 1 : 0}]
     set f_regs   [lindex $f_arch 1]
-     set regs_phys_match 1
+    set regs_phys_match 1
     for {set i 0} {$i < 31} {incr i} {
         if {[lindex $f_regs $i] ne [lindex $g_regs $i]} {
             set regs_phys_match 0
@@ -406,7 +402,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
     lappend list_t_pre_ms    [expr {$t_pre_inj_us / 1000.0}]
     lappend list_t_inj_us    $t_inj_us
     lappend list_t_post_ms   [expr {$t_post_inj_us / 1000.0}]
-    lappend list_t_over_ms   [expr {($t_ej_faulty_us - $g_ej_us) / 1000.0}]
+    lappend list_t_over_ms   [expr {$overhead_us / 1000.0}]
     if {$f_done == 1 && $f_trap == 0} { lappend list_dcyc $delta_cycles }
     if {$detect_latency >= 0} {
         lappend list_detect $detect_latency
@@ -417,7 +413,6 @@ for {set r 0} {$r < $num_runs} {incr r} {
     puts $csv_fp [join [list \
         $run_id $cfg_tmr $cfg_ecc $base_seed $block $domain $tlabel $bit $inj_cycle \
         $outcome $uart_match $regs_phys_match $pc_match $f_cause $scrubbed $det_src \
-        $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms \
         $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms \
         $g_ej_us $t_pre_inj_us $t_inj_us $t_post_inj_us $t_ej_faulty_us \
         $g_cycles $overhead_us] ","]

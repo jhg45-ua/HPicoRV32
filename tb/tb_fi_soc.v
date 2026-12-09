@@ -66,13 +66,14 @@ module tb_fi_soc #(
     end
   end
 
-  // Contadores y banderas de observabilidad para el script TCL
+  // Contadores, banderas y perfilado pasivo (pila y registros) para el script TCL
   reg  [31:0] cycle_cnt;
   reg         warmup_done;
   reg  [31:0] warmup_cycle;
   reg  [31:0] trap_cycle;
-  reg  [31:0] sp_min;
-  reg  [31:0] reg_used_mask;
+  reg  [31:0] sp_min;         // Puntero de pila más bajo observado dentro de DMEM en ventana activa
+  reg  [31:0] reg_used_mask;  // Máscara de bits x1..x31 leídos/escritos (solo perfilado, sin recorte FI)
+  // Codificación Hsiao sistemática: [31:0] contiene siempre el dato sin paridad [38:32] (válido en ECC=0/1)
   wire [31:0] sp_cur = uut.cpu.cpuregs[2][31:0];
   wire        done_flag = (leds == 15'h7FFF) && !trap;
   wire        trap_flag = trap;
@@ -91,12 +92,14 @@ module tb_fi_soc #(
         warmup_done  <= 1'b1;
         warmup_cycle <= cycle_cnt;
       end
+      // Guarda warmup_done && !done_flag y rango [DMEM_BASE..DMEM_END): descarta sp=0 en reset y crt0.S
       if (warmup_done && !done_flag && (sp_cur >= uut.DMEM_BASE) && (sp_cur < sp_min)) begin
         sp_min <= sp_cur;
       end
       if (trap && (trap_cycle == 32'd0)) begin
         trap_cycle <= cycle_cnt;
       end
+      // Acumula registros realmente leídos/escritos por la CPU (evita falsos positivos de inmediatos)
       if (warmup_done && !done_flag) begin
         reg_used_mask <= reg_used_mask
             | (uut.cpu.cpuregs_cpu_wen ? (32'd1 << uut.cpu.latched_rd) : 32'd0)
@@ -204,9 +207,10 @@ module tb_fi_soc #(
                warmup_cycle, cycle_cnt);
       $display("  final_pc=0x%08h uart_len=%0d sp_min=0x%08h (stack=%0d B)", uut.cpu.reg_pc,
                uart_len, sp_min, uut.DMEM_END - sp_min);
+      // Contabiliza registros arquitectónicos x1..x31 activos durante la ventana de medida
       reg_used_cnt = 0;
       for (idx = 1; idx < 32; idx = idx + 1)
-      if (reg_used_mask[idx]) reg_used_cnt = reg_used_cnt + 1;
+        if (reg_used_mask[idx]) reg_used_cnt = reg_used_cnt + 1;
       $display("  cpuregs_used=%0d/31 (mask=0x%08h)", reg_used_cnt, reg_used_mask);
       $write("  uart_text=\"");
       for (idx = 0; idx < uart_len && idx < 64; idx = idx + 1) begin
