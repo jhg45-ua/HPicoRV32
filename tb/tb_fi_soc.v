@@ -216,11 +216,13 @@
   `SNAP_ITEM(uut.u_fatal_tx.idx) \
   `SNAP_ITEM(uut.u_fatal_tx.cause_r) \
   `SNAP_ITEM(uut.u_fatal_tx.epc_r) \
-  /* 9. Estado del propio testbench (contadores y receptor UART) */ \
+  /* 9. Estado del propio testbench (contadores, perfilado y receptor UART) */ \
   `SNAP_ITEM(cycle_cnt) \
   `SNAP_ITEM(warmup_done) \
   `SNAP_ITEM(warmup_cycle) \
   `SNAP_ITEM(trap_cycle) \
+  `SNAP_ITEM(sp_min) \
+  `SNAP_ITEM(reg_used_mask) \
   `SNAP_ITEM(rx_state) \
   `SNAP_ITEM(rx_cnt) \
   `SNAP_ITEM(rx_bit_idx) \
@@ -528,7 +530,7 @@ module tb_fi_soc #(
 
         // 2. Flip-flops escalares (misma macro SNAP_FF_LIST -> orden 100% idéntico)
         `define SNAP_ITEM(
-            sig) snap_rc = $fscanf(snap_fd, "%b\n", sig); if (snap_rc != 1) snap_err = 1'b1;
+            s) snap_rc = $fscanf(snap_fd, "%b\n", s); if (snap_rc != 1) snap_err = 1'b1;
         `SNAP_FF_LIST
         `undef SNAP_ITEM
         for (snap_i = 0; snap_i < 16; snap_i = snap_i + 1) begin
