@@ -5,7 +5,8 @@
 
 TOOLCHAIN ?= riscv64-unknown-elf-
 BUILD_DIR := ../build
-MEM_WORDS := 2048
+IMEM_WORDS ?= 8192
+DMEM_WORDS ?= 2048
 
 # Aplicación en sw/apps/$(APP)/ y flag de simulación rápida
 APP       ?= counter
@@ -18,7 +19,8 @@ ifeq ($(SIM_FAST),1)
 CFLAGS    += -DSIM_FAST
 endif
 
-LDFLAGS   := -Wl,-Bstatic,-T,boot/sections.ld,--strip-debug
+LDS_GEN   := $(BUILD_DIR)/sections.ld
+LDFLAGS   := -Wl,-Bstatic,-T,$(LDS_GEN),--strip-debug
 LIBS      := -lgcc
 
 CRT0        := boot/crt0.S
@@ -41,15 +43,19 @@ all: $(BUILD_DIR)/firmware.hex
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)
 
-# Registra APP y SIM_FAST activos para recompilar automáticamente si cambia alguno
+# Registra configuración activa para recompilar automáticamente si cambia algún parámetro
 CFG_FILE := $(BUILD_DIR)/.sw_cfg
 $(CFG_FILE): force_cfg | $(BUILD_DIR)
-	@echo "APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC)" > $@.tmp
+	@echo "APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC) IMEM_WORDS=$(IMEM_WORDS) DMEM_WORDS=$(DMEM_WORDS)" > $@.tmp
 	@cmp -s $@.tmp $@ 2>/dev/null || mv $@.tmp $@
 	@rm -f $@.tmp
 
+# Preprocesa sections.ld con el tamaño actual de IMEM/DMEM
+$(LDS_GEN): $(LDS) $(CFG_FILE) | $(BUILD_DIR)
+	$(TOOLCHAIN)gcc -E -P -x c -DIMEM_WORDS=$(IMEM_WORDS) -DDMEM_WORDS=$(DMEM_WORDS) $(LDS) -o $@
+
 # Firmware autónomo Harvard (código + .rodata en IMEM, datos + pila en DMEM)
-$(BUILD_DIR)/$(APP).elf: $(CRT0) $(APP_SRCS) $(APP_HDRS) $(APP_MK) $(COMMON_HDRS) $(LDS) $(CFG_FILE) | $(BUILD_DIR)
+$(BUILD_DIR)/$(APP).elf: $(CRT0) $(APP_SRCS) $(APP_HDRS) $(APP_MK) $(COMMON_HDRS) $(LDS_GEN) $(CFG_FILE) | $(BUILD_DIR)
 	$(TOOLCHAIN)gcc $(CFLAGS) $(CRT0) $(APP_SRCS) \
 		$(LDFLAGS),-Map,$(BUILD_DIR)/$(APP).map $(LIBS) -o $@
 	@$(TOOLCHAIN)size $@
@@ -58,7 +64,7 @@ $(BUILD_DIR)/$(APP).bin: $(BUILD_DIR)/$(APP).elf
 	$(TOOLCHAIN)objcopy -O binary $< $@
 
 $(BUILD_DIR)/firmware.hex: $(BUILD_DIR)/$(APP).bin $(MAKEHEX) $(CFG_FILE)
-	python3 $(MAKEHEX) $< $(MEM_WORDS) $(MAKEHEX_FLAGS) > $@
+	python3 $(MAKEHEX) $< $(IMEM_WORDS) $(MAKEHEX_FLAGS) > $@
 
 clean:
-	rm -f $(BUILD_DIR)/*.elf $(BUILD_DIR)/*.bin $(BUILD_DIR)/*.hex $(BUILD_DIR)/*.map
+	rm -f $(BUILD_DIR)/*.elf $(BUILD_DIR)/*.bin $(BUILD_DIR)/*.hex $(BUILD_DIR)/*.map $(BUILD_DIR)/*.ld

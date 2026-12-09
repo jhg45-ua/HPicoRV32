@@ -1,6 +1,13 @@
+#ifndef IMEM_WORDS
+#define IMEM_WORDS 8192
+#endif
+#ifndef DMEM_WORDS
+#define DMEM_WORDS 2048
+#endif
+
 MEMORY {
-    IMEM (rx) : ORIGIN = 0x00000000, LENGTH = 8K
-    DMEM (rw) : ORIGIN = 0x00002000, LENGTH = 8K
+    IMEM (rx) : ORIGIN = 0x00000000,       LENGTH = (IMEM_WORDS * 4)
+    DMEM (rw) : ORIGIN = (IMEM_WORDS * 4), LENGTH = (DMEM_WORDS * 4)
 }
 
 SECTIONS {
