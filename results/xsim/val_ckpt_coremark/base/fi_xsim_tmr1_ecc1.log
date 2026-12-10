@@ -1,0 +1,184 @@
+
+****** xsim v2025.2 (64-bit)
+  **** SW Build 6299465 on Fri Nov 14 12:34:56 MST 2025
+  **** IP Build 6300035 on Fri Nov 14 10:48:45 MST 2025
+  **** SharedData Build 6298862 on Thu Nov 13 04:50:51 MST 2025
+  **** Start of session at: Wed Dec  9 19:30:48 2026
+    ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+    ** Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+
+source xsim.dir/sim_tmr1_ecc1/xsim_script.tcl
+# xsim {sim_tmr1_ecc1} -autoloadwcfg
+Time resolution is 1 ps
+run: Time (s): cpu = 00:00:00.11 ; elapsed = 00:02:13 . Memory (MB): peak = 1441.348 ; gain = 0.000 ; free physical = 20650 ; free virtual = 43164
+=== FI XSim (TMR=1 ECC=1 | N=25 | seed=42 | mem=active) ===
+  Golden OK: warmup=12149 cycles=5183465 timeout=15550395 uart_len=39 sp_min=0x00009df0 (stack=528 B, 132 w) | t_ej=133335.00 ms
+  Objetivos: CPU_SOC=2677 bits (cpuregs activos=29/31 [93.5%] mask=0xffffffe6) | IMEM=2535/8192 (30.9%)x39b | DMEM=643/2048 (31.4%)x39b
+  CSV:       /home/jhg/Documents/HPicoRV32/results/xsim/val_ckpt_coremark/base/fi_xsim_tmr1_ecc1.csv
+  Checkpts:  desactivados (arranque desde ciclo 0)
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.04 ; elapsed = 00:00:50 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20662 ; free virtual = 43177
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[1864] (bit 10): 0 -> 1
+run: Time (s): cpu = 00:00:00.03 ; elapsed = 00:00:31 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20666 ; free virtual = 43181
+run: Time (s): cpu = 00:00:00.04 ; elapsed = 00:00:52 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20679 ; free virtual = 43193
+  [  1/ 25] IMEM    imem.mem[1864]     b=10 @1957722 (s=-1) -> No_Effect    det=imem_sbe(1166021) dCyc=  +1 trap=   -1 132802ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.07 ; elapsed = 00:01:10 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20690 ; free virtual = 43205
+Inyectando SEU en /tb_fi_soc/uut/uart/recv_divcnt (bit 29): 0 -> 1
+run: Time (s): cpu = 00:00:00.06 ; elapsed = 00:01:05 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20693 ; free virtual = 43207
+  [  2/ 25] CPU_SOC uart.recv_divcnt   b=29 @2661507 (s=-1) -> No_Effect    det=none    (   -1) dCyc=  +0 trap=   -1 134870ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.09 ; elapsed = 00:01:51 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20703 ; free virtual = 43217
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[651] (bit 4): 0 -> 1
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:24 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20708 ; free virtual = 43222
+  [  3/ 25] IMEM    imem.mem[651]      b= 4 @4229293 (s=-1) -> Latent       det=none    (   -1) dCyc=  +0 trap=   -1 134660ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:33 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20710 ; free virtual = 43224
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[290] (bit 9): 1 -> 0
+run: Time (s): cpu = 00:00:00.07 ; elapsed = 00:01:39 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20707 ; free virtual = 43222
+  [  4/ 25] DMEM    dmem.mem[290]      b= 9 @1291574 (s=-1) -> No_Effect    det=dmem_sbe(46016) dCyc=  +1 trap=   -1 132617ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:13 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20708 ; free virtual = 43223
+Inyectando SEU en /tb_fi_soc/uut/cpu/cpuregs[17] (bit 4): 0 -> 1
+run: Time (s): cpu = 00:00:00.11 ; elapsed = 00:01:58 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20709 ; free virtual = 43223
+  [  5/ 25] CPU_SOC cpu.cpuregs[17]    b= 4 @547159 (s=-1) -> No_Effect    det=reg_sbe (  711) dCyc=  +0 trap=   -1 131745ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.1 ; elapsed = 00:01:38 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20707 ; free virtual = 43221
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[343] (bit 32): 0 -> 1
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:17 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20709 ; free virtual = 43223
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:18 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20716 ; free virtual = 43230
+  [  6/ 25] DMEM    dmem.mem[343]      b=32 @3823507 (s=-1) -> No_Effect    det=dmem_sbe(610819) dCyc=  +1 trap=   -1 133357ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:17 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20717 ; free virtual = 43231
+Inyectando SEU en /tb_fi_soc/uut/cpu/cpuregs[31] (bit 35): 0 -> 1
+run: Time (s): cpu = 00:00:00.13 ; elapsed = 00:01:56 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20719 ; free virtual = 43234
+  [  7/ 25] CPU_SOC cpu.cpuregs[31]    b=35 @689636 (s=-1) -> No_Effect    det=reg_sbe (22394) dCyc=  +0 trap=   -1 133537ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.07 ; elapsed = 00:01:01 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20732 ; free virtual = 43246
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[298] (bit 18): 0 -> 1
+run: Time (s): cpu = 00:00:00.08 ; elapsed = 00:01:15 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20732 ; free virtual = 43247
+  [  8/ 25] DMEM    dmem.mem[298]      b=18 @2339266 (s=-1) -> No_Effect    det=none    (   -1) dCyc=  +0 trap=   -1 135681ms
+INFO: [Wavedata 42-604] Simulation restarted
+Inyectando SEU en /tb_fi_soc/uut/cpu/reg_pc_r1 (bit 0): 0 -> 1
+run: Time (s): cpu = 00:00:00.14 ; elapsed = 00:02:09 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20730 ; free virtual = 43244
+  [  9/ 25] CPU_SOC cpu.reg_pc_r1      b= 0 @131222 (s=-1) -> No_Effect    det=tmr_pc  (    0) dCyc=  +0 trap=   -1 132299ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.08 ; elapsed = 00:01:15 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20730 ; free virtual = 43244
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[1993] (bit 30): 0 -> 1
+run: Time (s): cpu = 00:00:00.06 ; elapsed = 00:00:57 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20716 ; free virtual = 43230
+  [ 10/ 25] DMEM    dmem.mem[1993]     b=30 @2964038 (s=-1) -> Latent       det=none    (   -1) dCyc=  +0 trap=   -1 132714ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.05 ; elapsed = 00:00:50 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20714 ; free virtual = 43228
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[400] (bit 13): 1 -> 0
+run: Time (s): cpu = 00:00:00.03 ; elapsed = 00:00:27 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20719 ; free virtual = 43233
+run: Time (s): cpu = 00:00:00.07 ; elapsed = 00:00:56 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20700 ; free virtual = 43215
+  [ 11/ 25] DMEM    dmem.mem[400]      b=13 @1954666 (s=-1) -> No_Effect    det=dmem_sbe(1023565) dCyc=  +1 trap=   -1 132743ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.1 ; elapsed = 00:01:25 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20727 ; free virtual = 43242
+Inyectando SEU en /tb_fi_soc/uut/cpu/cpuregs[19] (bit 2): 0 -> 1
+run: Time (s): cpu = 00:00:00.05 ; elapsed = 00:00:48 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20726 ; free virtual = 43241
+  [ 12/ 25] CPU_SOC cpu.cpuregs[19]    b= 2 @3326678 (s=-1) -> No_Effect    det=reg_sbe (  603) dCyc=  +0 trap=   -1 133095ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:21 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20725 ; free virtual = 43240
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[133] (bit 20): 1 -> 0
+run: Time (s): cpu = 00:00:00.15 ; elapsed = 00:01:56 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20372 ; free virtual = 42887
+  [ 13/ 25] IMEM    imem.mem[133]      b=20 @827662 (s=-1) -> Latent       det=none    (   -1) dCyc=  +0 trap=   -1 136782ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:09 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20188 ; free virtual = 42702
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[834] (bit 7): 0 -> 1
+run: Time (s): cpu = 00:00:00.17 ; elapsed = 00:02:09 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20611 ; free virtual = 43126
+  [ 14/ 25] IMEM    imem.mem[834]      b= 7 @346909 (s=-1) -> Latent       det=none    (   -1) dCyc=  +0 trap=   -1 137911ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.15 ; elapsed = 00:02:13 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20662 ; free virtual = 43177
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[351] (bit 3): 1 -> 0
+  [ 15/ 25] DMEM    dmem.mem[351]      b= 3 @5148829 (s=-1) -> Latent       det=none    (   -1) dCyc=  +0 trap=   -1 134431ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.09 ; elapsed = 00:01:14 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20674 ; free virtual = 43189
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[1778] (bit 7): 0 -> 1
+run: Time (s): cpu = 00:00:00.08 ; elapsed = 00:00:57 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20687 ; free virtual = 43202
+  [ 16/ 25] IMEM    imem.mem[1778]     b= 7 @2823802 (s=-1) -> No_Effect    det=imem_sbe(120943) dCyc=  +1 trap=   -1 134426ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.06 ; elapsed = 00:00:53 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20699 ; free virtual = 43214
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[122] (bit 26): 0 -> 1
+run: Time (s): cpu = 00:00:00.1 ; elapsed = 00:01:21 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20704 ; free virtual = 43219
+  [ 17/ 25] DMEM    dmem.mem[122]      b=26 @2077487 (s=-1) -> Latent       det=none    (   -1) dCyc=  +0 trap=   -1 133864ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.12 ; elapsed = 00:01:48 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20707 ; free virtual = 43222
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[1893] (bit 6): 0 -> 1
+run: Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:06 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20705 ; free virtual = 43220
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:19 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20705 ; free virtual = 43220
+  [ 18/ 25] IMEM    imem.mem[1893]     b= 6 @4204956 (s=-1) -> No_Effect    det=imem_sbe(219712) dCyc=  +1 trap=   -1 133401ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:18 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20705 ; free virtual = 43219
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[62] (bit 1): 0 -> 1
+run: Time (s): cpu = 00:00:00.11 ; elapsed = 00:01:44 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20703 ; free virtual = 43218
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:13 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20702 ; free virtual = 43217
+  [ 19/ 25] DMEM    dmem.mem[62]       b= 1 @704951 (s=-1) -> No_Effect    det=dmem_sbe(3938175) dCyc=  +1 trap=   -1 135266ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.08 ; elapsed = 00:01:08 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20701 ; free virtual = 43215
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[964] (bit 9): 1 -> 0
+run: Time (s): cpu = 00:00:00.08 ; elapsed = 00:01:07 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20710 ; free virtual = 43224
+  [ 20/ 25] IMEM    imem.mem[964]      b= 9 @2632582 (s=-1) -> No_Effect    det=imem_sbe(2540343) dCyc=  +1 trap=   -1 135013ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.04 ; elapsed = 00:00:46 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20711 ; free virtual = 43226
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[262] (bit 38): 0 -> 1
+run: Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:08 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20711 ; free virtual = 43226
+run: Time (s): cpu = 00:00:00.09 ; elapsed = 00:01:18 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20710 ; free virtual = 43225
+  [ 21/ 25] IMEM    imem.mem[262]      b=38 @1814823 (s=-1) -> No_Effect    det=imem_sbe(287357) dCyc=  +1 trap=   -1 132178ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.12 ; elapsed = 00:02:01 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20711 ; free virtual = 43225
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[170] (bit 25): 0 -> 1
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:11 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20711 ; free virtual = 43225
+  [ 22/ 25] DMEM    dmem.mem[170]      b=25 @4744537 (s=-1) -> Latent       det=none    (   -1) dCyc=  +0 trap=   -1 132105ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.08 ; elapsed = 00:01:02 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20709 ; free virtual = 43224
+Inyectando SEU en /tb_fi_soc/uut/imem/u_bram/mem[1117] (bit 35): 0 -> 1
+run: Time (s): cpu = 00:00:00.09 ; elapsed = 00:01:10 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20711 ; free virtual = 43225
+  [ 23/ 25] IMEM    imem.mem[1117]     b=35 @2428725 (s=-1) -> No_Effect    det=imem_sbe(2746800) dCyc=  +1 trap=   -1 132502ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.13 ; elapsed = 00:01:56 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20711 ; free virtual = 43225
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[205] (bit 30): 0 -> 1
+run: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:17 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20712 ; free virtual = 43226
+  [ 24/ 25] DMEM    dmem.mem[205]      b=30 @4488010 (s=-1) -> Latent       det=none    (   -1) dCyc=  +0 trap=   -1 133821ms
+INFO: [Wavedata 42-604] Simulation restarted
+run: Time (s): cpu = 00:00:00.08 ; elapsed = 00:01:11 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20710 ; free virtual = 43225
+Inyectando SEU en /tb_fi_soc/uut/dmem/u_bram/mem[358] (bit 32): 0 -> 1
+run: Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:05 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20702 ; free virtual = 43217
+run: Time (s): cpu = 00:00:00.07 ; elapsed = 00:00:57 . Memory (MB): peak = 1513.352 ; gain = 0.000 ; free physical = 20704 ; free virtual = 43219
+  [ 25/ 25] DMEM    dmem.mem[358]      b=32 @2759284 (s=-1) -> No_Effect    det=dmem_sbe(195713) dCyc=  +1 trap=   -1 133252ms
+
+==========================================================================
+RESUMEN FINAL XSim (TMR=1 ECC=1 | N=25 | seed=42 | tiempo=3478.44 s)
+==========================================================================
+Travessini global:
+  No_Effect       17 ( 68.0%)
+  Latent           8 ( 32.0%)
+  Wrong_Result     0 (  0.0%)
+  Timed_Out        0 (  0.0%)
+  Exception        0 (  0.0%)
+
+Desglose por bloque:
+  CPU_SOC (n=  5): NoEff= 5 Lat= 0 Wrong= 0 Tout= 0 Exc= 0
+  IMEM    (n=  9): NoEff= 6 Lat= 3 Wrong= 0 Tout= 0 Exc= 0 | scrubbed=6
+  DMEM    (n= 11): NoEff= 6 Lat= 5 Wrong= 0 Tout= 0 Exc= 0 | scrubbed=5
+
+Detectores HW disparados:
+  dmem_sbe       5
+  imem_sbe       6
+  reg_sbe        3
+  tmr_pc         1
+
+Metricas temporales:
+  t_ej (Golden)                 133335.00 ms  (Golden Run sin inyeccion)
+  t_ej_faulty            n= 25 | avg=133790.76 ms  | min=131734 | max=137899
+    |- t_pre_inj         n= 25 | avg=62729.25 ms  | min=3353.57 | max=133529
+    |- t_inj (Tcl)       n= 25 | avg= 2008.80 us  | min=1286 | max=2919
+    |- t_post_inj        n= 25 | avg=71059.51 ms  | min=888.219 | max=128932
+  overhead (faulty-ej)   n= 25 | avg=  455.76 ms  | min=-1601.36 | max=4564.45
+  wall_ms (corrida)      n= 25 | avg=133802.88 ms  | min=131745 | max=137911
+  delta_cycles (done=1)  n= 25 | avg=    0.44 cyc | min=0 | max=1
+  detect_latency         n= 15 | avg=861278.13 cyc | min=0 | max=3.93818e+06
+  trap_latency           n=  0 (sin eventos)
+CSV guardado en: /home/jhg/Documents/HPicoRV32/results/xsim/val_ckpt_coremark/base/fi_xsim_tmr1_ecc1.csv
+INFO: xsimkernel Simulation Memory Usage: 303116 KB (Peak: 335424 KB), Simulation CPU Usage: 3449310 ms
+INFO: [Common 17-206] Exiting xsim at Wed Dec  9 20:28:52 2026...

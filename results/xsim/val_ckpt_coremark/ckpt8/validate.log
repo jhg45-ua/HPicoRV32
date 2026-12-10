@@ -1,0 +1,63 @@
+=== VALIDACIÓN P2.2 [1,1] | Total=25 | Desde snapshot=22 ===
+  Run Blk     Target             Bit   @Cycle Slot Outcome                Det(cyc)   Base(ms)   Ckpt(ms)   OK
+  ----------------------------------------------------------------------------------------------------------
+    1 IMEM    imem.mem[1864]      10  1957722    2 No_Effect     imem_sbe(1166021)   132789.1    85522.4 PASS
+    2 CPU_SOC uart.recv_divcnt    29  2661507    3 No_Effect              none(-1)   134858.4    67640.0 PASS
+    3 IMEM    imem.mem[651]        4  4229293    5 Latent                 none(-1)   134649.1    33736.9 PASS
+    4 DMEM    dmem.mem[290]        9  1291574    0 No_Effect       dmem_sbe(46016)   132604.8   117147.1 PASS
+    6 DMEM    dmem.mem[343]       32  3823507    4 No_Effect      dmem_sbe(610819)   133344.4    50177.1 PASS
+    7 CPU_SOC cpu.cpuregs[31]     35   689636    0 No_Effect        reg_sbe(22394)   133525.8   117617.6 PASS
+    8 DMEM    dmem.mem[298]       18  2339266    2 No_Effect              none(-1)   135669.6    85418.6 PASS
+   10 DMEM    dmem.mem[1993]      30  2964038    3 Latent                 none(-1)   132702.4    67864.8 PASS
+   11 DMEM    dmem.mem[400]       13  1954666    2 No_Effect     dmem_sbe(1023565)   132729.7    83836.7 PASS
+   12 CPU_SOC cpu.cpuregs[19]      2  3326678    4 No_Effect          reg_sbe(603)   133081.7    50531.5 PASS
+   13 IMEM    imem.mem[133]       20   827662    0 Latent                 none(-1)   136769.7   118970.8 PASS
+   15 DMEM    dmem.mem[351]        3  5148829    6 Latent                 none(-1)   134419.8    16137.8 PASS
+   16 IMEM    imem.mem[1778]       7  2823802    3 No_Effect      imem_sbe(120943)   134413.8    66120.8 PASS
+   17 DMEM    dmem.mem[122]       26  2077487    2 Latent                 none(-1)   133851.1    83930.2 PASS
+   18 IMEM    imem.mem[1893]       6  4204956    5 No_Effect      imem_sbe(219712)   133387.4    33531.8 PASS
+   19 DMEM    dmem.mem[62]         1   704951    0 No_Effect     dmem_sbe(3938175)   135253.4   120703.4 PASS
+   20 IMEM    imem.mem[964]        9  2632582    3 No_Effect     imem_sbe(2540343)   135001.5    68207.6 PASS
+   21 IMEM    imem.mem[262]       38  1814823    1 No_Effect      imem_sbe(287357)   132165.8    99904.0 PASS
+   22 DMEM    dmem.mem[170]       25  4744537    6 Latent                 none(-1)   132093.5    16407.2 PASS
+   23 IMEM    imem.mem[1117]      35  2428725    2 No_Effect     imem_sbe(2746800)   132490.2    85437.8 PASS
+   24 DMEM    dmem.mem[205]       30  4488010    5 Latent                 none(-1)   133809.5    33457.9 PASS
+   25 DMEM    dmem.mem[358]       32  2759284    3 No_Effect      dmem_sbe(195713)   133238.8    66716.8 PASS
+  t_ej (Golden):                    Base=133335.0 ms | Ckpt=130933.5 ms
+  t_pre_inj medio (N=25):          62729.2 ms -> 7345.9 ms (8.54x)
+  t_post_inj medio (N=25):         71059.5 ms -> 71481.7 ms
+  Speedup en corridas con snapshot: 133765.9 ms -> 71319.0 ms (1.88x)
+  Speedup medio global (N=25):      133790.8 ms -> 78829.4 ms (1.70x)
+  RESULTADO [1,1]: PASS (diferencias=0)
+
+=== VALIDACIÓN P2.2 [0,0] | Total=25 | Desde snapshot=22 ===
+  Run Blk     Target             Bit   @Cycle Slot Outcome                Det(cyc)   Base(ms)   Ckpt(ms)   OK
+  ----------------------------------------------------------------------------------------------------------
+    1 IMEM    imem.mem[1864]       8  1955619    2 Exception              none(-1)    67405.0    25810.7 PASS
+    2 CPU_SOC uart.recv_buf_valid   0  2658644    3 No_Effect              none(-1)   109370.0    55819.5 PASS
+    3 IMEM    imem.mem[651]        3  4224736    5 Latent                 none(-1)   107769.0    27956.2 PASS
+    4 DMEM    dmem.mem[290]        7  1290192    0 No_Effect              none(-1)   110073.8    96885.8 PASS
+    6 DMEM    dmem.mem[343]       27  3819388    4 Wrong_Result           none(-1)   109111.9    41321.9 PASS
+    7 CPU_SOC cpu.cpuregs[29]     31   688904    0 No_Effect              none(-1)   110306.9    98361.5 PASS
+    8 DMEM    dmem.mem[298]       15  2336752    2 No_Effect              none(-1)   109125.3    68887.5 PASS
+   10 DMEM    dmem.mem[1993]      25  2960849    3 Latent                 none(-1)   108905.8    54902.2 PASS
+   11 DMEM    dmem.mem[400]       11  1952567    2 Wrong_Result           none(-1)   110471.4    69757.4 PASS
+   12 CPU_SOC cpu.cpuregs[19]      1  3323096    4 Exception              none(-1)    69585.2     1854.3 PASS
+   13 IMEM    imem.mem[133]       16   826781    0 Latent                 none(-1)   109660.2    98166.3 PASS
+   15 DMEM    dmem.mem[351]        2  5143279    6 Latent                 none(-1)   110232.9    13513.9 PASS
+   16 IMEM    imem.mem[1778]       5  2820764    3 Latent                 none(-1)   110398.6    55705.1 PASS
+   17 DMEM    dmem.mem[122]       21  2075255    2 Latent                 none(-1)   109749.7    70718.2 PASS
+   18 IMEM    imem.mem[1893]       5  4200426    5 Wrong_Result           none(-1)   109898.7    28209.2 PASS
+   19 DMEM    dmem.mem[62]         0   704202    0 Exception              none(-1)    99334.7    85599.6 PASS
+   20 IMEM    imem.mem[964]        7  2629750    3 Wrong_Result           none(-1)   110434.0    55394.7 PASS
+   21 IMEM    imem.mem[262]       31  1812875    1 Wrong_Result           none(-1)   109935.9    84204.0 PASS
+   22 DMEM    dmem.mem[170]       21  4739423    6 Latent                 none(-1)   110207.3    13568.3 PASS
+   23 IMEM    imem.mem[1117]      29  2426114    2 Timed_Out              none(-1)   327283.9   289472.9 PASS
+   24 DMEM    dmem.mem[205]       25  4483173    5 Latent                 none(-1)   108231.9    27329.7 PASS
+   25 DMEM    dmem.mem[358]       26  2756315    3 Wrong_Result           none(-1)   109405.7    55105.5 PASS
+  t_ej (Golden):                    Base=109087.0 ms | Ckpt=107678.9 ms
+  t_pre_inj medio (N=25):          51343.9 ms -> 6049.5 ms (8.49x)
+  t_post_inj medio (N=25):         63325.2 ms -> 64100.6 ms
+  Speedup en corridas con snapshot: 115313.5 ms -> 64479.3 ms (1.79x)
+  Speedup medio global (N=25):      114671.2 ms -> 70151.7 ms (1.63x)
+  RESULTADO [0,0]: PASS (diferencias=0)
