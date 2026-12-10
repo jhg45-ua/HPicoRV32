@@ -653,3 +653,73 @@ Implementar en **Vivado XSim v2025.2** (sin soporte nativo de *checkpoint/restor
 - **Ganancia real de rendimiento:** las corridas iniciadas desde `C/2` reducen su tiempo en un **`59–60 %`** (`2.43–2.48×` más rápidas), llevando el `overhead` medio respecto al *Golden Run* a valores negativos (`-420.6 ms` y `-312.8 ms`), con un coste fijo `t_snap_gen` de `~1.06–1.27 s` amortizable a `~11–13 ms`/corrida en campañas de `N = 100`.
 - **Verificación ejecutada:** `+TEST_SNAP=1` en `iverilog -g2001`, prueba `N=5` y validación pareada `validate_checkpoints.py` (`2 × 25` corridas en `(1,1)` y `(0,0)`) en Vivado XSim v2025.2 (`linux-workstation`), más `make lint`, compilación Python y comprobación de `29` columnas CSV tras el pulido final de comentarios.
 - **Pendiente:** commit de documentación y `logbook.md` en `feature/fi-xsim`, campaña oficial `N = 100` en `results/`, prueba con `N > 2` tramos (`--checkpoints 4`) y **P3 (CoreMark)**.
+
+---
+
+## [2026-12-10] — Prioridad P3: Port de CoreMark, parametrización IMEM 32 KB, validación `K=2/8` y campaña `4 × 100` en XSim (`main` + `feature/fi-sim`)
+
+### Objetivo
+Portar el *benchmark* estándar **CoreMark** (EEMBC, RV32I bare-metal) sobre **HPicoRV32**, parametrizar de extremo a extremo la memoria Harvard hasta **`IMEM = 32 KB`** (`8192 × 39` b) y **`DMEM = 8 KB`** (`2048 × 39` b), validar la equivalencia bit a bit de los *checkpoints* (`K = 2` y `K = 8`) en una carga `~70×` más larga que `vec_sum`, ejecutar la matriz de ablación `4 × 100` (`--mem-scope active`) en Vivado XSim v2025.2 y consolidar la comparativa frente a `vec_sum` y la evolución de recursos FPGA.
+
+### Cambios implementados
+- **Submódulo CoreMark y *port* bare-metal ([`sw/apps/coremark/`](../sw/apps/coremark/), integrado en `main` vía `8ff1222`):**
+  - Integración de `external/coremark` como submódulo Git de solo lectura y creación de [`core_portme.h`](../sw/apps/coremark/core_portme.h), [`core_portme.c`](../sw/apps/coremark/core_portme.c) y `app.mk` (`MEM_STATIC`, `HAS_FLOAT=0`, `SEED_VOLATILE`, `MAIN_HAS_NOARGC=1`).
+  - **Oráculo UART determinista (`SIM_FAST=1`, `ITERATIONS=1`):** firma fija de `39 B` (`CM E=0000 L=E714 M=1FD7 S=8E3A F=E714`) con `UART_DIV=14` y protocolo de handshake con [`tb_fi_soc.v`](../tb/tb_fi_soc.v) (`REG_LEDS = 0x0001` -> `0x7FFF`). En modo placa (`SIM_FAST=0`) mantiene `ee_printf()` completo y medida real mediante `rdcycle` de 32 bits (`EE_TICKS_PER_SEC = 100000000`).
+  - **Corrección anti-falsos-`Latent` (`5aaa48a` en [`core_portme.c`](../sw/apps/coremark/core_portme.c)):** `barebones_clock()` devuelve `0u` bajo `#ifdef SIM_FAST` para evitar que el `+1` ciclo de `ST_SCRUB` en BRAM ECC modifique `total_time` en `cpuregs` y dispare falsos `Latent` en `regs_phys_match` tras un `SBE` saneado.
+- **Parametrización de memoria e infraestructura FI/XSim:**
+  - Ampliación de la configuración por defecto a `IMEM_WORDS = 8192` (`32 KB`: `0x0000_0000–0x0000_7FFF`) y `DMEM_WORDS = 2048` (`8 KB`: `0x0000_8000–0x0000_9FFF`) en [`Makefile`](../Makefile), [`sw/Makefile`](../sw/Makefile), [`sections.ld`](../sw/boot/sections.ld) y [`soc.v`](../rtl/top/soc.v).
+  - Propagación de `DEF_IMEM_WORDS`/`DEF_DMEM_WORDS` en [`tb_fi_soc.v`](../tb/tb_fi_soc.v), cálculo dinámico del ancho de `addr_q` (`13` b en IMEM, `11` b en DMEM) en [`gen_targets.py`](../scripts/fi/gen_targets.py), y parametrización de `--imem-words`, `--dmem-words` y `--golden-max-us` (`100000 us`) en [`run_xsim_fi.tcl`](../scripts/fi/xsim/run_xsim_fi.tcl), [`run_campaing.py`](../scripts/fi/xsim/run_campaing.py) y [`validate_checkpoints.py`](../scripts/fi/xsim/validate_checkpoints.py) (añadiendo `--reuse-base`, `-o/--out-dir` y resumen de `t_ej`/`t_pre_inj`/`t_post_inj`).
+
+### Validación funcional y comparativa de *checkpoints* (`K = 0` vs. `K = 2` vs. `K = 8`)
+- **Perfilado de CoreMark (`SIM_FAST=1`, `ITERATIONS=1`):** `.text + .rodata = 10,140 B` (**`2,535 / 8,192` = `30.9 %` IMEM**), `.data = 24 B` + `.bss = 2,020 B` (`511 w`) + pila dinámica `sp_min = 0x00009df0` (`528 B` = `132 w`) ⇒ **`643 / 2,048` = `31.4 %` DMEM**, y **`cpuregs` activos `29 / 31` (`93.5 %`, `mask = 0xffffffe6`)**.
+- **Equivalencia 4-estados en Vivado XSim v2025.2 (`+STANDALONE=1` y `+TEST_SNAP=1`):** `PASS` (`0` diferencias bit a bit) tanto en `(1,1)` (`5,183,465` ciclos = `51.83 ms`, `warmup = 12,149`) como en `(0,0)` (`5,177,877` ciclos = `51.78 ms`); la diferencia de `+5,588` ciclos (`+0.11 %`) corresponde exclusivamente al modo RMW de `2,794` escrituras parciales `sb`/`sh` en [`bram_ecc.v`](../rtl/mem/bram_ecc.v).
+- **Validación bit a bit con [`validate_checkpoints.py`](../scripts/fi/xsim/validate_checkpoints.py) (`--app coremark --runs 25 --seed 42 --configs 1,1 0,0`, archivada en [`results/xsim/val_ckpt_coremark/`](../results/xsim/val_ckpt_coremark/ckpt8/validate.log)):**
+
+| Config `(TMR, ECC)` | Modo | Casos *ckpt* | Diffs (`CHECK_COLS`) | `t_snap_gen` | `t_pre_inj` avg | `t_post_inj` avg | `t_ej_faulty` avg | *Speedup* (`t_pre` / global) | Tiempo total (`N=25`) |
+| :---: | :---: | :---: | :---: | ---: | ---: | ---: | ---: | :---: | ---: |
+| **`(1, 1)`** | `K=0` (Base) | `0 / 25` | `—` | `0 s` | `62.73 s` | `71.06 s` | `133.79 s` | `1.00×` / `1.00×` | `3,478.4 s` (`58.0 min`) |
+| **`(1, 1)`** | `K=2` (`C/2`) | `12 / 25` | **`0` (`PASS`)** | `67.14 s` | `31.05 s` | `71.77 s` | `102.83 s` | **`2.02×`** / **`1.30×`** (`1.99×` *ckpt*) | `2,774.8 s` (`46.2 min`, `-20.2 %`) |
+| **`(1, 1)`** | **`K=8`** | **`22 / 25`** | **`0` (`PASS`)** | `118.42 s` | **`7.35 s`** | `71.48 s` | **`78.83 s`** | **`8.54×`** / **`1.70×`** (`1.88×` *ckpt*) | **`2,220.4 s` (`37.0 min`, `-36.2 %`)** |
+| **`(0, 0)`** | `K=0` (Base) | `0 / 25` | `—` | `0 s` | `51.34 s` | `63.33 s` | `114.67 s` | `1.00×` / `1.00×` | `2,976.2 s` (`49.6 min`) |
+| **`(0, 0)`** | `K=2` (`C/2`) | `12 / 25` | **`0` (`PASS`)** | `54.63 s` | `25.44 s` | `64.30 s` | `89.74 s` | **`2.02×`** / **`1.28×`** (`2.03×` *ckpt*) | `2,405.8 s` (`40.1 min`, `-19.2 %`) |
+| **`(0, 0)`** | **`K=8`** | **`22 / 25`** | **`0` (`PASS`)** | `97.36 s` | **`6.05 s`** | `64.10 s` | **`70.15 s`** | **`8.49×`** / **`1.63×`** (`1.79×` *ckpt*) | **`1,959.2 s` (`32.7 min`, `-34.2 %`)** |
+
+### Resultados de la matriz de ablación CoreMark (`results/xsim/coremark_active_n100/`, `N = 100`, `seed = 42`, `mem = active`, `K = 8`)
+Campaña completa ejecutada en Vivado XSim v2025.2 (`91 / 100` corridas desde *snapshot*, duración total **`31,240.87 s` = `8.68 h`**, frente a `~13.7 h` estimadas sin *checkpoints*):
+
+| Config `(TMR, ECC)` | `No_Effect` | `Latent` | `Wrong_Res` | `Timed_Out` | `Exc.` | **Dañinos** | `CPU_SOC` (`n=24`) | `IMEM` (`n=42`) | `DMEM` (`n=34`) | `Scrub` BRAM | `t_ej` (ms) | `t_snap_gen` (ms) | `t_faulty` avg (ms) | Duración |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | ---: | ---: | ---: | ---: |
+| **`(0, 0)` Base** | `23 (23%)` | `43 (43%)` | `15 (15%)` | `8 (8%)` | `11 (11%)` | **`34 (34.0%)`** | `18 / 1 / 5` | `0 / 25 / 17` | `5 / 17 / 12` | `0` | `112,432.8` | `98,739.2` | `68,459.3` | `7,058.27 s` |
+| **`(1, 0)` Solo TMR** | `19 (19%)` | `45 (45%)` | `15 (15%)` | `11 (11%)` | `10 (10%)` | **`36 (36.0%)`** | `14 / 3 / 7` | `0 / 25 / 17` | `5 / 17 / 12` | `0` | `120,107.5` | `105,981.1` | `77,829.1` | `8,010.21 s` |
+| **`(0, 1)` Solo ECC** | `65 (65%)` | `33 (33%)` | `1 (1%)` | `1 (1%)` | `0 (0%)` | **`2 (2.0%)`** | `22 / 0 / 2` | `21 / 21 / 0` | `22 / 12 / 0` | **`41`** (`21+20`) | `125,819.8` | `114,627.3` | `75,585.7` | `7,800.23 s` |
+| **`(1, 1)` Completo** | **`67 (67%)`** | **`33 (33%)`** | **`0 (0%)`** | **`0 (0%)`** | **`0 (0%)`** | **`0 (0.0%)`** | **`24 / 0 / 0`** | **`21 / 21 / 0`** | **`22 / 12 / 0`** | **`41`** (`21+20`) | `132,602.1` | `121,003.6` | `81,173.2` | `8,372.16 s` |
+
+*(En `CPU_SOC`, `IMEM` y `DMEM` cada terna muestra `No_Effect / Latent / Dañinos`; logs completos en [`results/xsim/coremark_active_n100/`](../results/xsim/coremark_active_n100/command.log)).*
+
+#### Comparativa resumida: CoreMark vs. `vec_sum` (`--mem-scope active`, `N = 100`)
+
+| Métrica | `vec_sum` (`K = 0`) | **CoreMark (`K = 8`)** | Diferencia clave |
+| :--- | :---: | :---: | :--- |
+| **Ventana activa (`IMEM` / `DMEM`)** | `8.2 %` (`167/2048`) / `44.1 %` (`904/2048`) | **`30.9 %` (`2535/8192`) / `31.4 %` (`643/2048`)** | `15.2×` más palabras activas de código |
+| **Pila (`sp_min`) y `cpuregs` activos** | `16 B` (`4 w`) · `9 / 31` (`29.0 %`) | **`528 B` (`132 w`) · `29 / 31` (`93.5 %`)** | Exposición casi total del banco `x1..x31` |
+| **Dañinos `(0, 0)` → `(1, 0)` → `(0, 1)` → `(1, 1)`** | `26 %` → `28 %` → `2 %` → **`0 %`** | **`34 %` → `36 %` → `2 %` → `0 %`** | Mayor vulnerabilidad sin proteger; mismo `0 %` final |
+| **Distribución `(1, 1)` (`No_Effect` / `Latent`)** | `48 %` / `52 %` (`25` *scrubs* BRAM) | **`67 %` / `33 %` (`41` *scrubs* BRAM)** | `0` latentes en `CPU_SOC` (`24/24` `No_Effect`) |
+
+### Tabla de evolución de recursos FPGA (`xc7a100tcsg324-1` @ 100 MHz)
+
+| Recurso / Métrica | Hito 0 Base Vivado (`16 KB` unif.) | Hito 2 Vivado IP (`8+8 KB` ECC) | `openXC7` Soft-Trap (`8+8 KB` ECC) | P3 actual (`IMEM 32 KB + DMEM 8 KB`) |
+| --- | ---: | ---: | ---: | :---: |
+| **Slice LUTs (Vivado) / `SLICE_LUTX` (`nextpnr`)** | `1114` (`1.76 %`) | `2111` (`3.33 %`) | `4055 / 126800` (`3 %` · `2684` Yosys) | *Pendiente de síntesis* |
+| **LUTRAM (`cpuregs`)** | `44` LUTs | `56` LUTs | `14 RAM32M` | *Pendiente de síntesis* |
+| **Flip-Flops (FF)** | `703` (`0.55 %`) | `1368` (`1.08 %`) | `1401` (`1 %`) | *Pendiente de síntesis* |
+| **Block RAM Tiles (`RAMB36` eq.)** | `4` (`4 RAMB36E1`) | `5` (`4 RAMB36E1` + `2 RAMB18E1`) | `5` eq. (`10 RAMB18E1`) | *Pendiente de síntesis* |
+| **WNS Setup / $F_{\max}$** | `+3.531 ns` ($\approx 154.6\text{ MHz}$) | `+0.240 ns` ($\approx 102.5\text{ MHz}$) | `+0.778 ns` (`108.44 MHz`) | *Pendiente de síntesis* |
+
+*(Nota: tras ampliar `IMEM` de `2048 × 39` b a `8192 × 39` b en [`soc.v`](../rtl/top/soc.v), los valores reales post-route de Vivado y `openXC7` quedan pendientes hasta ejecutar `make synth`.)*
+
+### Hallazgos clave y conclusiones
+- **Eficacia del `100 %` en memoria activa y protección completa en `(1,1)`:** en comparación pareada, las **`29 / 29`** inyecciones dañinas en memoria de `(0,0)` (`17` IMEM + `12` DMEM) y las **`5 / 5`** de `CPU_SOC` quedaron neutralizadas en `(1,1)` (`67 %` `No_Effect`, `33 %` `Latent` — `21` en IMEM y `12` en DMEM —, **`0 %` dañinos**).
+- **Justificación experimental de TMR + ECC:** `(1,0)` mantiene `36 %` de fallos dañinos por exposición de memorias y `cpuregs`, mientras que `(0,1)` deja un `2 %` residual en lógica no protegida por ECC (`run=9` `cpu.reg_pc_r0` `Timed_Out` — corregido en `0` ciclos por `tmr_pc` en `(1,1)` — y `run=73` `uart.cfg_divider` `Wrong_Result`).
+- **Latencias HW en `(1,1)` (`n = 55`, media `885,727.8` ciclos):** `tmr_pc` **`0.0` ciclos** (`n = 2`), `reg_sbe` **`12,249.8` ciclos** (`n = 12`, `min=5, max=84,638`), `dmem_sbe` **`1,065,823.1` ciclos** (`n = 20`) e `imem_sbe` **`1,297,694.0` ciclos** (`n = 21`), con `delta_cycles = +0.40` ciclos (`n = 100`) y `trap_latency` `n = 0`.
+- **Verificación ejecutada:** compilación `APP=coremark` (`ECC=0/1`), `+STANDALONE=1` y `+TEST_SNAP=1` en Vivado XSim v2025.2, validación pareada `validate_checkpoints.py` (`K=2` y `K=8`, `0` diffs en `(1,1)` y `(0,0)`) y campaña `4 × 100` en `results/xsim/coremark_active_n100/`.
+- **Pendiente:** ejecutar síntesis *post-route* con `IMEM = 32 KB` (`make synth` en Vivado y/o `openXC7`) para rellenar la última columna de la tabla de recursos, validar en placa Nexys A7-100T (`SIM_FAST=0`) y confirmar el commit de cierre en `feature/fi-sim`.
