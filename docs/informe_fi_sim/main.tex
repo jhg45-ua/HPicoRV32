@@ -4,7 +4,7 @@
 
 \hypersetup{
   pdftitle={HPicoRV32 — Resultados de inyección de fallos 1-SEU en simulación},
-  pdfauthor={Proyecto HPicoRV32}
+  pdfauthor={Julián Hinojosa Gil}
 }
 
 \begin{document}
@@ -13,38 +13,235 @@
   {HPicoRV32 \;\textbullet\; INFORME TÉCNICO DE SIMULACIÓN FI}
   {Evaluación 1-SEU de HPicoRV32 en Vivado XSim}
   {Metodología no intrusiva, optimización por \textit{snapshots}, matriz de ablación en CoreMark y proyección LEO}
-  {\texttt{Rama: feature/fi-sim} \quad\textbar\quad \texttt{CoreMark (IMEM 32\,KB + DMEM 8\,KB)} \quad\textbar\quad Diciembre de 2026}
+  {\textbf{Julián Hinojosa Gil} \quad\textbar\quad \texttt{CoreMark (IMEM 32\,KB + DMEM 8\,KB)} \quad\textbar\quad Diciembre de 2026}
 
-% --- Fila de 4 KPIs ejecutivos (en el Paso 2.2 se enlazan a metrics.tex) ---
+% --- Fila de 4 KPIs ejecutivos (enlazados a metrics.tex) ---
 \noindent
 \begin{minipage}[t]{0.238\textwidth}
-  \carbonkpi{0\,\%}{Fallos dañinos \texttt{(1,1)}}{IC 95\,\% Wilson: \texttt{[0, 3.7\,\%]}}
+  \carbonkpi{\cmHarmOO}{Fallos dañinos \texttt{(1,1)}}{0 de \cmRuns{} ejecuciones}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.238\textwidth}
-  \carbonkpi{1.61$\times$}{Aceleración \textit{snapshots}}{De 13.99\,h a 8.68\,h (\texttt{K=8})}
+  \carbonkpi{\cmCkptSpeedup}{Aceleración \textit{snapshots}}{De \cmTimeNoCkptH{} a \cmTimeSeqH{} (\texttt{K=\cmCkptK})}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.238\textwidth}
-  \carbonkpi{0 cyc}{Latencia TMR}{Saneamiento 100\,\% comb.}
+  \carbonkpi{0\,cyc}{Latencia TMR}{Saneamiento 100\,\% comb.}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.238\textwidth}
-  \carbonkpi{0 diffs}{Equivalencia \textit{ckpts}}{Validado bit a bit en 4 estados}
+  \carbonkpi{0 diffs}{Equivalencia \textit{ckpts}}{Bit a bit en 4 estados (\texttt{K=2/8})}
 \end{minipage}
 
-\vspace{0.5em}
+\vspace{0.45em}
 
-\begin{carbonwarn}[Estado de la campaña oficial]
-  El oráculo DMEM \textit{ECC-aware} y la ejecución paralela (\texttt{-j 4}) están implementados y verificados en código (\texttt{feature/fi-sim}). Las cifras mostradas corresponden a la campaña \texttt{coremark\_active\_n100} y se actualizarán automáticamente vía \texttt{metrics.tex} al completar la corrida en el servidor Vivado.
+\begin{carbonwarn}[Estado de los datos]
+  La comprobación directa del resultado en DMEM (con decodificación ECC) y la ejecución en paralelo (\texttt{-j 4}) ya están implementadas y verificadas en código. Las cifras de este informe corresponden a la campaña actual con comprobación por UART y se actualizarán al finalizar la nueva ejecución en el servidor Vivado.
 \end{carbonwarn}
 
-\section{Prueba de maquetación Carbon}
-Texto de verificación en \textbf{IBM Plex Sans} con identificador RTL \texttt{uut.dmem.u\_bram.mem} y etiquetas semánticas \badgeok{No\_Effect} \badgewarn{Latent} \badgeerr{Wrong\_Result} \badgeinfo{ECC-aware}.
+\subsection*{Resumen ejecutivo}
+Este documento sintetiza la campaña de inyección externa de fallos \texttt{1-SEU} sobre el SoC endurecido \textbf{HPicoRV32} ejecutando \textbf{CoreMark}~\cite{coremark} en Vivado XSim v2025.2 ($4 \times \cmRuns$ ejecuciones, \texttt{seed=\cmSeed}):
+\begin{itemize}
+  \item \textbf{Mitigación completa en \texttt{(1,1)}:} los eventos dañinos caen de \textbf{\cmHarmZZ} en el diseño base \texttt{(0,0)} a \textbf{\cmHarmOO} en \texttt{(1,1)}, con \cmDetTotalOO{} reparaciones hardware efectivas.
+  \item \textbf{Simulación acelerada sin pérdida de exactitud:} los \textit{snapshots} en 4 estados (\texttt{K=\cmCkptK}) validan con \texttt{0} diferencias bit a bit y reducen el tiempo de campaña en \textbf{\cmTimeSavedH} (\cmCkptSpeedup), capturando el 87.5\,\% del techo de Amdahl; el paralelismo \texttt{-j 4} baja la ejecución a \textbf{\cmTimeParH} (\cmParTag).
+  \item \textbf{Riesgo en misiones largas:} el ECC reactivo deja un \cmLatOO\,\% de fallos \texttt{Latent} en BRAM; en órbita LEO polar a 1 año esto implica \cmLeoSsoNoScrubLat--\cmLeoSsoNoScrubFull{} de probabilidad de DBE sin barrido, reducible por debajo de \cmLeoSsoScrubMin{} con un \textit{background scrubber} de 1\,min.
+\end{itemize}
 
-\section{Prueba de métricas y figura}
-Campaña \cmCampaignId{} ($N=\cmRuns$, \texttt{K=\cmCkptK}): dañinos en \texttt{(1,1)} = \cmHarmOO{} (IC 95\,\% \cmCiOO).
+% =============================================================================
+\section{Contexto y arquitectura bajo prueba}
+% =============================================================================
+
+\textbf{HPicoRV32} endurece el núcleo RV32I \texttt{PicoRV32}~\cite{picorv32} dentro de un SoC completo destinado a control embebido en entorno espacial, actualmente prototipado sobre FPGA Artix-7 (Digilent Nexys A7-100T, \texttt{xc7a100tcsg324-1}, 100\,MHz). Para ejecutar CoreMark~\cite{coremark}, la memoria Harvard se parametrizó a \textbf{32\,KB de IMEM} ($8\,192 \times 39$\,b) y \textbf{8\,KB de DMEM} ($2\,048 \times 39$\,b). La Tabla~\ref{tab:arch} resume los mecanismos activos frente a radiación.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Mecanismos de endurecimiento implementados en el SoC HPicoRV32.}
+  \label{tab:arch}
+  \arrayrulecolor{carbonGray20}
+  \begin{tabularx}{\textwidth}{@{}l l Y@{}}
+    \toprule
+    \carbonthead \textbf{Dominio} & \textbf{Técnica} & \textbf{Alcance físico y comportamiento ante 1-SEU} \\
+    \midrule
+    Control CPU & TMR selectivo & 5 registros críticos (\texttt{reg\_pc}, \texttt{reg\_next\_pc}, \texttt{cpu\_state}, \texttt{mem\_state}, \texttt{latched\_rd}) con votación combinacional y \textit{self-healing} en 1 ciclo. \\
+    Banco \texttt{cpuregs} & Hsiao (39,32)~\cite{hsiao1970} & 31 registros en LUTRAM (\texttt{14 RAM32M}): corrige SBE en lectura con corrección automática en el banco y dispara \texttt{trap} ante DBE. \\
+    IMEM / DMEM & Hsiao (39,32) & Controlador \texttt{bram\_ecc.v}: corrige SBE al vuelo y reescribe en \texttt{ST\_SCRUB} (+1 ciclo); DBE detiene la ejecución (\textit{Hard-Trap}). \\
+    Bus Harvard & Barrera \texttt{W\^{}X} & Impide escrituras en IMEM y ejecución desde DMEM por hardware (\texttt{harv\_err}), aislando saltos o accesos corruptos. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\newpage
+% =============================================================================
+\section{Metodología de inyección y optimización en XSim}
+% =============================================================================
+
+\subsection{Inyección externa \texttt{1-SEU} y comprobación del resultado en DMEM}
+Siguiendo la metodología externa de Travessini~\cite{travessini2018lats} y HARV~\cite{santos2021microrel}, la evaluación se realiza \textbf{100\,\% fuera del RTL} mediante scripts Tcl en Vivado XSim. En cada ejecución se sortea un bloque con probabilidad uniforme $1/3$ (\texttt{CPU\_SOC}, \texttt{IMEM}, \texttt{DMEM}), un bit físico y un ciclo aleatorio dentro de la \textbf{ventana de inyección} (entre el fin del arranque y la finalización del programa), invirtiendo el bit de forma no bloqueante (\texttt{deposit}) y clasificando el resultado en las cinco categorías de Travessini: \badgeok{No\_Effect}, \badgewarn{Latent}, \badgeerr{Wrong\_Result}, \badgepurple{Timed\_Out} y \badgegray{Exception}.
+
+Para evitar falsos errores de corrupción silenciosa de datos originados en periféricos de diagnóstico (p.\,ej., alteración del baudio en \texttt{uart.cfg\_divider} mientras el cómputo interno es correcto), se sustituyó la comparación de trama UART (\texttt{uart\_match}) por la \textbf{comprobación directa del resultado en DMEM con decodificación ECC (\texttt{mem\_res\_match})}:
+\begin{itemize}
+  \item El firmware guarda el resultado en la variable global \texttt{volatile uint32\_t fi\_result[]} y \texttt{gen\_mem\_ranges.py} traduce automáticamente su dirección del binario ELF a índices físicos de palabra en \texttt{dmem.u\_bram.mem}.
+  \item Al terminar cada ejecución, el script Tcl decodifica Hsiao (39,32) sobre esas palabras: si existe 1 SBE corregible, el valor lógico sigue intacto (\texttt{mem\_res\_match=1}) y se clasifica como \texttt{Latent}; solo un DBE o una discrepancia en el valor decodificado activa \texttt{Wrong\_Result}. La salida \texttt{uart\_match} se conserva como columna diagnóstica secundaria.
+\end{itemize}
+
+\subsection{Acotado de memoria activa frente a BRAM completa}
+Inyectar uniformemente sobre toda la BRAM física distorsiona los resultados: en \texttt{vec\_sum} con memoria completa, el 72\,\% de las ejecuciones de \texttt{(1,1)} caía en palabras nunca leídas (\texttt{Latent}), enmascarando el impacto real sobre código y datos vivos. El acotado activo (\texttt{--mem-scope active}) restringe el sorteo a las secciones \texttt{ALLOC} del ELF más el rango real de pila medido por \texttt{sp\_min} en el \textit{Golden Run}: en CoreMark equivale a \textbf{\cmImemActiveW} palabras en IMEM (\cmImemActivePct) y \textbf{\cmDmemActiveW} en DMEM (\cmDmemActivePct), con \cmRegsActive{} registros activos en \texttt{cpuregs}. La Figura~\ref{fig:mem_scope} muestra cómo este acotado y el salto a CoreMark reflejan el comportamiento real de la arquitectura.
 
 \begin{figure}[htbp]
-  \includegraphics[width=\textwidth]{\figdir/01_mem_active_vs_full.\figext}
-  \caption{Prueba de carga de figura desde \texttt{\figdir}.}
+  \centering
+  \includegraphics[width=0.95\textwidth]{\figdir/01_mem_active_vs_full.\figext}
+  \caption{Impacto del acotado de memoria activa (\texttt{.elf} + \texttt{sp\_min}) y transición de \texttt{vec\_sum} a CoreMark sobre la distribución de Travessini ($N=\cmRuns$, \texttt{seed=\cmSeed}).}
+  \label{fig:mem_scope}
 \end{figure}
+
+\subsection{\textit{Snapshots} en 4 estados, validación y Ley de Amdahl}
+Dado que CoreMark requiere $\sim$5.18\,M de ciclos ($\sim$112--133\,s por ejecución en XSim), se implementó en \texttt{tb\_fi\_soc.v} un sistema de \textit{checkpoints} que evita re-simular desde el ciclo 0 el tramo previo a la inyección (Figura~\ref{fig:ckpt_flow}). Tras medir la ventana de inyección en el \textit{Golden Run}, el simulador genera en una sola pasada $K-1$ puntos de corte equidistantes guardando por cada \textit{slot} cuatro ficheros (\texttt{imem.hex}, \texttt{dmem.hex}, \texttt{regs.hex} y \texttt{ff.snap} en binario de 4 estados); este coste fijo inicial se amortiza en apenas 2 ejecuciones. Después, en cada inyección se restaura el corte más cercano $\le \texttt{inj\_cycle}$ y solo se simulan los ciclos restantes.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    >= {Stealth[length=2.2mm, width=1.6mm]},
+    box/.style={
+      draw=carbonGray30, line width=0.5pt, fill=carbonGray10,
+      text=carbonGray100, align=left, anchor=north west,
+      inner sep=6pt, minimum height=3.15cm, text width=4.65cm,
+      font=\scriptsize
+    },
+    arr/.style={->, draw=carbonBlue60, line width=1pt}
+  ]
+    \node[box] (b1) at (0,0) {%
+      {\footnotesize\bfseries\textcolor{carbonBlue60}{1.} Golden Run}\\[4pt]
+      Ejecuta CoreMark sin fallos para medir:\\[2pt]
+      $\bullet$ \texttt{g\_warmup} (fin arranque)\\
+      $\bullet$ \texttt{g\_cycles} (ciclo final)\\[3pt]
+      Define la ventana de inyección:\\
+      \texttt{win\_len = g\_cycles - g\_warmup}
+    };
+    \node[box] (b2) at (5.75,0) {%
+      {\footnotesize\bfseries\textcolor{carbonBlue60}{2.} Generación única ($K\ge 2$)}\\[4pt]
+      En 1 pasada recorre $k=1\ldots K-1$:\\
+      $c_{\text{cut}}(k)=g_{\text{w}}+\lfloor \text{win\_len}\cdot k / K \rfloor$\\[2pt]
+      Guarda 4 ficheros por \textit{slot}:\\
+      $\bullet$ \texttt{imem}, \texttt{dmem}, \texttt{regs} (\texttt{.hex})\\
+      $\bullet$ \texttt{ff.snap} (FFs en 4 estados)\\[1pt]
+      Registra \texttt{\{real\_c, slot\}}.
+    };
+    \node[box] (b3) at (11.50,0) {%
+      {\footnotesize\bfseries\textcolor{carbonBlue60}{3.} Decisión por ejecución}\\[4pt]
+      Tras sortear \texttt{inj\_cycle}, busca el mayor \texttt{real\_c} $\le$ \texttt{inj\_cycle}:\\[3pt]
+      $\bullet$ \textbf{Caso 1} (\texttt{slot} $\ge 0$): restaura el \textit{slot} y simula solo la diferencia.\\
+      $\bullet$ \textbf{Caso 2} (\texttt{slot} $= -1$): reinicia desde el ciclo 0 (\texttt{restart}).
+    };
+
+    \foreach \n in {b1,b2,b3} {
+      \draw[carbonBlue60, line width=2pt] (\n.north west) -- (\n.north east);
+    }
+    \draw[arr] (b1.east) -- (b2.west);
+    \draw[arr] (b2.east) -- (b3.west);
+  \end{tikzpicture}
+  \caption{Flujo simplificado del sistema de \textit{snapshots} en Vivado XSim: (1) referencia \textit{Golden Run}, (2) generación en una sola pasada de los $K-1$ puntos de corte y (3) selección del \textit{slot} más cercano antes de inyectar.}
+  \label{fig:ckpt_flow}
+\end{figure}
+
+\begin{carbonsuccess}[Validación bit a bit]
+  En pruebas pareadas ($N=25$, \texttt{val\_ckpt\_coremark}) sobre \texttt{(0,0)} y \texttt{(1,1)}, tanto \texttt{K=2} como \texttt{K=8} obtuvieron \textbf{0 diferencias} en las 16 columnas deterministas del CSV, recortando \texttt{t\_pre\_inj} en \textbf{8.5$\times$} (de 62.7\,s a 7.4\,s en \texttt{(1,1)}).
+\end{carbonsuccess}
+
+Sobre la campaña completa $4 \times \cmRuns$ (\texttt{K=\cmCkptK}), los \textit{snapshots} ahorran \textbf{\cmCycSavedM{} ciclos} (\texttt{-\cmCycSavedPct}) y reducen el tiempo secuencial de \cmTimeNoCkptH{} a \textbf{\cmTimeSeqH} (\cmCkptSpeedup). Como refleja la Figura~\ref{fig:ckpt_amdahl}, \texttt{K=\cmCkptK} captura ya el \textbf{87.5\,\%} de la ganancia asintótica impuesta por la Ley de Amdahl ($1.95\times$ para $K\to\infty$, acotada por el tramo irreductible \texttt{t\_post\_inj} $\approx$\,50\,\%).
+
+\begin{figure}[htbp]
+  \centering
+  \makebox[\textwidth][c]{\includegraphics[width=1.04\textwidth]{\figdir/03_checkpoints_savings_amdahl.\figext}}
+  \caption{Eficiencia de simulación con \textit{snapshots} en 4 estados: (A) desglose real medido en $N=25$ para \texttt{K=0/2/8} y (B) escalado con $K$ frente al límite asintótico de Amdahl.}
+  \label{fig:ckpt_amdahl}
+\end{figure}
+
+% =============================================================================
+\section{Matriz de ablación en CoreMark}
+% =============================================================================
+
+Frente a \texttt{vec\_sum} (\texttt{active}), CoreMark eleva en $15.2\times$ el código activo en IMEM (de 167 a 2\,535 palabras), multiplica la pila de 16\,B a 528\,B y ejercita \cmRegsActive{} registros de \texttt{cpuregs} (frente al 29.0\,\% en \texttt{vec\_sum}). Esta mayor presión hace subir los eventos dañinos en \texttt{(0,0)} del 26\,\% al \textbf{\cmHarmZZ}, permitiendo observar con claridad el aporte de cada técnica (Tabla~\ref{tab:ablation} y Figura~\ref{fig:ablation}).
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Resultados de la matriz de ablación 1-SEU en CoreMark ($N=\cmRuns$ ejecuciones por configuración, \texttt{seed=\cmSeed}, \texttt{mem=active}, \texttt{K=\cmCkptK}).}
+  \label{tab:ablation}
+  \arrayrulecolor{carbonGray20}
+  \begin{tabularx}{\textwidth}{@{}Y r r r r r >{\bfseries}r r@{}}
+    \toprule
+    \carbonthead \textbf{Config \texttt{(TMR,ECC)}} & \textbf{No\_Eff} & \textbf{Latent} & \textbf{Wrong} & \textbf{Tout} & \textbf{Exc} & \textbf{Dañinos} & \textbf{Duración} \\
+    \midrule
+    \texttt{(0,0)} Base     & \cmNoEffZZ & \cmLatZZ & \cmWrongZZ & \cmToutZZ & \cmExcZZ & \cmHarmZZ & \cmDurZZ \\
+    \texttt{(1,0)} Solo TMR & \cmNoEffOZ & \cmLatOZ & \cmWrongOZ & \cmToutOZ & \cmExcOZ & \cmHarmOZ & \cmDurOZ \\
+    \texttt{(0,1)} Solo ECC & \cmNoEffZO & \cmLatZO & \cmWrongZO & \cmToutZO & \cmExcZO & \cmHarmZO & \cmDurZO \\
+    \rowcolor{carbonGreen10}
+    \texttt{(1,1)} Completo & \cmNoEffOO & \cmLatOO & \cmWrongOO & \cmToutOO & \cmExcOO & \cmHarmOO & \cmDurOO \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \makebox[\textwidth][c]{\includegraphics[width=1.04\textwidth]{\figdir/02_coremark_ablation_ci.\figext}}
+  \caption{Matriz de ablación en CoreMark ($4 \times \cmRuns$): (A) desglose en las cinco categorías de Travessini y (B) comparación de eventos dañinos por configuración.}
+  \label{fig:ablation}
+\end{figure}
+
+\subsection{Lectura física y análisis de fallos residuales}
+\begin{itemize}
+  \item \textbf{Dominio de la memoria (\texttt{(1,0)} frente a \texttt{(0,0)}):} sin ECC, IMEM y DMEM concentran 29 de los 34 fallos dañinos de \texttt{(0,0)} y se comportan de forma idéntica en \texttt{(1,0)}. La ligera diferencia de $+2$\,pp (\cmHarmZZ{} vs.\ \cmHarmOZ) se debe únicamente a que, al triplicar los registros TMR, cambia la lista de bits sorteados en \texttt{CPU\_SOC} (1\,867 $\to$ 2\,089 bits).
+  \item \textbf{Efecto combinado TMR + ECC (\texttt{(0,1)} $\to$ \texttt{(1,1)}):} ECC elimina el 100\,\% de los fallos en memoria y banco de registros, dejando solo un \cmHarmZO{} residual en lógica sin codificar. En concreto, \texttt{run=9} impactó sobre \texttt{reg\_pc\_r0} provocando \texttt{Timed\_Out} en \texttt{(0,1)}, fallo neutralizado en \textbf{0 ciclos} por \texttt{tmr\_pc} en \texttt{(1,1)}.
+  \item \textbf{Efecto de comprobar DMEM en \texttt{uart.cfg\_divider}:} el segundo fallo residual de \texttt{(0,1)} (\texttt{run=73}) corrompió el divisor de baudios de la UART (\texttt{uart\_match=0}) sin alterar los resultados de CoreMark en memoria. Con la nueva comprobación directa en DMEM (\texttt{mem\_res\_match}), este evento se clasifica correctamente como \texttt{Latent} (y motiva valorar la protección de registros persistentes de periféricos en fases futuras).
+\end{itemize}
+
+\begin{carboninfo}[Reparaciones físicas en \texttt{(1,1)}]
+  El 100\,\% de las \textbf{\cmDetTotalOO{} detecciones hardware} terminaron saneadas sin daño funcional: \cmScrubBramOO{} mediante \textit{scrubbing} en BRAM (21 IMEM + 20 DMEM), \cmDetRegN{} por corrección automática en lectura en \texttt{cpuregs} y \cmDetTmrN{} por \textit{self-healing} en \texttt{reg\_pc}, con un impacto medio de solo $+0.40$ ciclos totales sobre CoreMark.
+\end{carboninfo}
+
+% =============================================================================
+\section{Latencias de saneamiento, exposición LEO y paralelismo}
+% =============================================================================
+
+\subsection{Brecha entre TMR instantáneo y ECC reactivo en \texttt{(1,1)}}
+Las \cmDetTotalOO{} detecciones registradas en \texttt{(1,1)} evidencian dos regímenes físicos muy distintos (Figura~\ref{fig:latency}):
+\begin{itemize}
+  \item \textbf{Saneamiento inmediato (TMR):} \texttt{tmr\_pc} ($n=\cmDetTmrN$) detecta y corrige en exactamente \textbf{0 ciclos} (0\,ns, votación 100\,\% combinacional y \textit{self-healing} en el siguiente flanco).
+  \item \textbf{Saneamiento reactivo por demanda (ECC):} el error permanece almacenado hasta la siguiente lectura de la palabra afectada. A 100\,MHz, \texttt{reg\_sbe} ($n=\cmDetRegN$) presenta una mediana de \cmDetRegMed\,cyc (media \cmDetRegMean\,cyc), mientras que en memoria la mediana asciende a \cmDetDmemMed\,cyc en \texttt{dmem\_sbe} ($n=\cmDetDmemN$; media \cmDetDmemMean\,cyc) y a \cmDetImemMed\,cyc en \texttt{imem\_sbe} ($n=\cmDetImemN$; media \cmDetImemMean\,cyc).
+\end{itemize}
+
+Esta misma naturaleza reactiva explica el \textbf{\cmLatOO\,\% de fallos \texttt{Latent}} en \texttt{(1,1)} (\cmLatImemOO{} en IMEM, \cmLatDmemOO{} en DMEM y \cmLatCpuOO{} en \texttt{CPU\_SOC}): en IMEM responden a una causa \textbf{espacial} (código frío en direcciones bajas \texttt{[0..767]}, residencia media de 21.64\,ms), mientras que en DMEM obedecen a una causa \textbf{temporal} (inyecciones tardías en la segunda mitad de CoreMark que no vuelven a leerse, residencia media de 13.92\,ms).
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.88\textwidth]{\figdir/04_detect_latency_exposure.\figext}
+  \caption{Distribución logarítmica de la latencia de detección hardware en \texttt{(1,1)} (ciclos y milisegundos a 100\,MHz) junto con la anatomía del \cmLatOO\,\% de fallos \texttt{Latent} en memoria.}
+  \label{fig:latency}
+\end{figure}
+
+\subsection{Proyección de riesgo DBE en órbita LEO y escalado paralelo}
+En misiones espaciales prolongadas, un bit latente en BRAM queda expuesto a un segundo SEU sobre la misma palabra de 39 bits (error doble no corregible, DBE). Modelando los impactos mediante un proceso de Poisson a 1 año sobre las \cmLeoLatWords{} palabras latentes activas y sobre los 40\,KB completos de BRAM (Figura~\ref{fig:leo_parallel}A):
+\begin{itemize}
+  \item En órbita \textbf{LEO polar / SSO} ($10^{-6}$\,ups/bit$\cdot$día), el riesgo acumulado de sufrir al menos un DBE sin barrido alcanza \textbf{\cmLeoSsoNoScrubLat} (ventana latente) y \textbf{\cmLeoSsoNoScrubFull} (40\,KB completos), escalando al 100\,\% en LEO severa ($10^{-5}$).
+  \item Incorporar un \textbf{\textit{background scrubber} hardware} periódico (barrido cada 1\,min) recorta ese riesgo en más de cinco órdenes de magnitud: hasta \textbf{\cmLeoSsoScrubMin} en SSO y \textbf{\cmLeoSevScrubMin} en LEO severa.
+\end{itemize}
+
+En paralelo con la mejora arquitectónica, dado que \texttt{K=\cmCkptK} ya absorbe el 87.5\,\% del límite de Amdahl por configuración, el lanzador \texttt{run\_campaing.py} se ha extendido con paralelismo multi-proceso (\texttt{-j 4}) en directorios de trabajo aislados (\texttt{work\_tmrT\_eccE/}). Como muestra la Figura~\ref{fig:leo_parallel}B, ejecutar simultáneamente las cuatro configuraciones reduce la campaña completa de \cmTimeSeqH{} a \textbf{\cmTimeParH} (\cmParSpeedup, \cmParTag; $6.0\times$ frente a \texttt{K=0} secuencial), haciendo viables campañas de $N=300$--$1\,000$ ejecuciones.
+
+\begin{figure}[!htb]
+  \centering
+  \makebox[\textwidth][c]{\includegraphics[width=1.04\textwidth]{\figdir/05_p4_roadmap_leo_parallel.\figext}}
+  \caption{Proyección de mejoras: (A) probabilidad Poisson de DBE a 1 año en órbita LEO con y sin \textit{background scrubber}, y (B) escalado del tiempo de campaña mediante paralelismo multi-proceso.}
+  \label{fig:leo_parallel}
+\end{figure}
+
+% =============================================================================
+\section{Conclusiones}
+% =============================================================================
+
+La campaña de ablación en CoreMark confirma que la combinación \textbf{TMR selectivo + Hsiao SEC-DED (39,32) + Harvard \texttt{W\^{}X}} en HPicoRV32 reduce los eventos dañinos del \cmHarmZZ{} en la configuración base \texttt{(0,0)} al \textbf{\cmHarmOO} en la configuración completa \texttt{(1,1)}, neutralizando tanto los fallos en memoria activa como los que afectan a los registros críticos de control de la CPU.
+
+A nivel metodológico, el acotado de memoria activa (\texttt{.elf} + \texttt{sp\_min}), la validación bit a bit de los \textit{snapshots} en 4 estados y el paralelismo multi-proceso (\texttt{-j 4}) permiten evaluar cargas realistas como CoreMark con un ahorro sustancial de tiempo sin comprometer la exactitud de la simulación. Por último, el análisis de latencias y la proyección en órbita LEO muestran que el ECC reactivo deja un \cmLatOO\,\% de fallos latentes en BRAM, lo que justifica cuantitativamente incorporar un \textit{background scrubber} periódico en futuras iteraciones del diseño.
+
+\bibliographystyle{ieeetr}
+\bibliography{references}
 
 \end{document}

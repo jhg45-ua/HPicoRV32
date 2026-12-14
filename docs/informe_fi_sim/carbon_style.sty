@@ -14,6 +14,8 @@
 \RequirePackage[table]{xcolor}
 \RequirePackage{amsmath,amssymb}
 \RequirePackage{graphicx}
+\RequirePackage{tikz}
+\usetikzlibrary{arrows.meta}
 \RequirePackage{booktabs,tabularx,array,multirow}
 \RequirePackage{enumitem}
 \RequirePackage{titlesec}
@@ -50,6 +52,9 @@
 
 \definecolor{carbonPurple60}{HTML}{8A3FFC} % Timed_Out
 
+\definecolor{carbonPurple10}{HTML}{F6F2FF}
+\definecolor{carbonPurple70}{HTML}{6929C4}
+
 % --- Color global de texto y enlaces ---
 \color{carbonGray100}
 \hypersetup{
@@ -65,6 +70,12 @@
 \setlist{nosep, leftmargin=1.4em, itemsep=2pt}
 \setlength{\abovecaptionskip}{5pt}
 \setlength{\belowcaptionskip}{4pt}
+
+% --- Control de flotantes (evita páginas con solo figuras si cabe texto debajo) ---
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.75}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.82}
 
 % --- Pies de figura y tabla (flush-left estilo Carbon) ---
 \captionsetup{
@@ -96,14 +107,14 @@
 \fancyhf{}
 \lhead{\scriptsize\color{carbonGray70}\texttt{HPicoRV32}\;\textcolor{carbonGray30}{|}\;Resultados de inyección de fallos en simulación (Vivado XSim)}
 \rhead{\scriptsize\color{carbonGray70}Diciembre 2026}
-\lfoot{\scriptsize\color{carbonGray60}RV32I endurecido: TMR selectivo + Hsiao SEC-DED (39,32) + Harvard \texttt{W\^{}X}}
+\lfoot{\scriptsize\color{carbonGray60}Julián Hinojosa Gil \;\textcolor{carbonGray30}{|}\; Proyecto HPicoRV32}
 \rfoot{\scriptsize\color{carbonGray100}\texttt{\thepage}}
 \renewcommand{\headrule}{\hbox to\headwidth{\color{carbonGray20}\leaders\hrule height 0.5pt\hfill}}
 \renewcommand{\footrulewidth}{0pt}
 
 \fancypagestyle{carbonfirst}{%
   \fancyhf{}%
-  \lfoot{\scriptsize\color{carbonGray60}Proyecto HPicoRV32 \;\textcolor{carbonGray30}{|}\; Informe técnico de simulación FI}%
+  \lfoot{\scriptsize\color{carbonGray60}Julián Hinojosa Gil \;\textcolor{carbonGray30}{|}\; Proyecto HPicoRV32}%
   \rfoot{\scriptsize\color{carbonGray100}\texttt{\thepage}}%
   \renewcommand{\headrulewidth}{0pt}%
 }
@@ -200,3 +211,5 @@
 \newcommand{\badgewarn}[1]{\carbonbadge{carbonYellow10}{carbonGray100}{#1}}
 \newcommand{\badgeerr}[1]{\carbonbadge{carbonRed10}{carbonRed70}{#1}}
 \newcommand{\badgeinfo}[1]{\carbonbadge{carbonBlue10}{carbonBlue70}{#1}}
+\newcommand{\badgepurple}[1]{\carbonbadge{carbonPurple10}{carbonPurple70}{#1}}
+\newcommand{\badgegray}[1]{\carbonbadge{carbonGray20}{carbonGray80}{#1}}
