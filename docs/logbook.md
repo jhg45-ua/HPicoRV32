@@ -723,3 +723,53 @@ Campaña completa ejecutada en Vivado XSim v2025.2 (`91 / 100` corridas desde *s
 - **Latencias HW en `(1,1)` (`n = 55`, media `885,727.8` ciclos):** `tmr_pc` **`0.0` ciclos** (`n = 2`), `reg_sbe` **`12,249.8` ciclos** (`n = 12`, `min=5, max=84,638`), `dmem_sbe` **`1,065,823.1` ciclos** (`n = 20`) e `imem_sbe` **`1,297,694.0` ciclos** (`n = 21`), con `delta_cycles = +0.40` ciclos (`n = 100`) y `trap_latency` `n = 0`.
 - **Verificación ejecutada:** compilación `APP=coremark` (`ECC=0/1`), `+STANDALONE=1` y `+TEST_SNAP=1` en Vivado XSim v2025.2, validación pareada `validate_checkpoints.py` (`K=2` y `K=8`, `0` diffs en `(1,1)` y `(0,0)`) y campaña `4 × 100` en `results/xsim/coremark_active_n100/`.
 - **Pendiente:** ejecutar síntesis *post-route* con `IMEM = 32 KB` (`make synth` en Vivado y/o `openXC7`) para rellenar la última columna de la tabla de recursos, validar en placa Nexys A7-100T (`SIM_FAST=0`) y confirmar el commit de cierre en `feature/fi-sim`.
+
+---
+
+## [2026-12-13] — Consolidación estadística, análisis de exposición física y escalado de simulación (reunión 14 dic)
+
+### Objetivo
+Consolidar los resultados semanales de verificación en Vivado XSim v2025.2 (P0: ventana activa `.elf` + pila real; P1: cronometraje desglosado; P2: *snapshots* y *checkpoints* bit a bit en 4 estados; P3: campaña `4 × 100` en CoreMark con `K = 8` en [`results/xsim/coremark_active_n100/`](../results/xsim/coremark_active_n100/command.log)) incorporando intervalos de confianza de Wilson y cota binomial exacta, post-estratificación por bits físicos activos, cuantificación del riesgo de `DBE` en órbita LEO, balance determinista de ciclos y tiempo *wall-clock*, y techo de escalado (Ley de Amdahl + paralelismo) para la reunión de seguimiento del 14 de diciembre.
+
+### Incertidumbre estadística y ponderación por bits físicos activos (`N = 100`, `seed = 42`)
+
+| Config `(TMR, ECC)` | Dañinos crudo (`1/3`) | IC 95 % Wilson global (`N = 100`) | IC 95 % Wilson por bloque (`CPU_SOC` / `IMEM` / `DMEM`) | Bits físicos activos (`CPU / IMEM / DMEM`) | Dañinos ponderado (bits activos) |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **`(0, 0)` Base** | `34.0 %` (`34/100`) | `[25.46 %, 43.72 %]` | `[9.24 %, 40.47 %]` / `[27.04 %, 55.51 %]` / `[21.49 %, 52.09 %]` | `1.80 % / 78.33 % / 19.87 %` (`103,563` b) | **`39.09 %`** (`±12.06 %`) |
+| **`(1, 0)` Solo TMR** | `36.0 %` (`36/100`) | `[27.27 %, 45.76 %]` | `[14.91 %, 49.17 %]` / `[27.04 %, 55.51 %]` / `[21.49 %, 52.09 %]` | `2.01 % / 78.16 % / 19.83 %` (`103,785` b) | **`39.22 %`** (`±12.04 %`) |
+| **`(0, 1)` Solo ECC** | `2.0 %` (`2/100`) | `[0.55 %, 7.00 %]` | `[2.32 %, 25.85 %]` / `[0.00 %, 8.38 %]` / `[0.00 %, 10.15 %]` | `1.94 % / 78.22 % / 19.84 %` (`126,397` b) | **`0.16 %`** (`±0.21 %`) |
+| **`(1, 1)` Completo** | **`0.0 %`** (`0/100`) | **`[0.00 %, 3.70 %]`** *(unilat. `≤ 2.95 %`)* | **`[0.00 %, 13.80 %]`** / `[0.00 %, 8.38 %]` / `[0.00 %, 10.15 %]` | `2.11 % / 78.08 % / 19.81 %` (`126,619` b) | **`0.00 %`** |
+
+- **Contraste `(1, 0)` vs. `(0, 0)` (`+2.0 pp`):** estadísticamente indistinguible del ruido muestral (`z = 0.296`, IC 95 % de la diferencia `[-11.22 %, +15.22 %]`). En `IMEM` (`n = 42`) y `DMEM` (`n = 34`) ambas configuraciones son `100 %` idénticas; la variación nace exclusivamente en `CPU_SOC` (`n = 24`) al cambiar la longitud del catálogo TSV (`1,867 → 2,089` bits en [`gen_targets.py`](../scripts/fi/gen_targets.py)) y desplazarse los índices sorteados por `rand()`.
+- **Reparaciones físicas totales en `(1, 1)` (`55 / 55` detecciones = `100 %`):** las `41` acciones anotadas como `Scrub BRAM` (`21` IMEM + `20` DMEM) corresponden únicamente a memoria porque [`run_xsim_fi.tcl`](../scripts/fi/xsim/run_xsim_fi.tcl#L446-L458) deja `scrubbed = -1` en `CPU_SOC`. Sumando los `12` `reg_sbe` reparados por *auto-scrubbing* oportunista (`cpuregs_scrub1/2`) y los `2` `tmr_pc` reparados por *self-healing*, se alcanzan **`55` reparaciones físicas efectivas** (además de `2` sobrescrituras `sw` limpias en DMEM en `run=8` y `run=52`).
+
+### Exposición a `DBE`, latencias reales (mediana vs. media), polaridad y hallazgos técnicos
+- **Distribución asimétrica de `detect_latency` en `(1, 1)`:** `tmr_pc` (`n = 2`) mediana **`0`** / media `0.0 cyc`; `reg_sbe` (`n = 12`) mediana **`519 cyc`** (`5.19 µs` @ `100 MHz`) / media `12,249.8 cyc` (`max = 84,638 cyc`, asimetría `23.6×`); `dmem_sbe` (`n = 20`) mediana **`517,244 cyc`** / media `1,065,823.1 cyc` (`max = 3,938,175`); `imem_sbe` (`n = 21`) mediana **`444,693 cyc`** / media `1,297,694.0 cyc` (`max = 4,596,232`).
+- **Residencia física de bits corruptos en `(1, 1)` (`@ 100 MHz`) y anatomía del `33 %` `Latent`:**
+  - **`IMEM` (`n = 42`):** residencia media **`21.64 ms`** (`2,163,878 cyc` = `41.7 %` de CoreMark, `max = 97.3 %`). Los `21 / 42` (`50.0 %`) `Latent` responden a una causa **espacial (código frío)**: la mediana de `inj_cycle` es casi igual en `Latent` (`1,996,162`) que en `No_Effect` (`1,957,722`), pero la banda de direcciones `[0..767]` concentra `13 / 19` latentes frente a solo `3 / 11` en `[1536..2534]`.
+  - **`DMEM` (`n = 32` medibles):** residencia media **`13.92 ms`** (`1,392,300 cyc` = `26.9 %` de CoreMark, `max = 78.3 %`). Los `12 / 34` `Latent` responden a una causa **temporal (inyección tardía)**: `inj_cycle` medio de `3,247,035` en `Latent` frente a `2,299,479` (`-948 k` ciclos) en `No_Effect`.
+- **Proyección Poisson de riesgo `DBE` a `1` año en órbita LEO** (sin barrido sobre `1,495` palabras latentes activas / `10,240` palabras totales de `40 KB` BRAM, frente a *background scrubber*):
+  - **LEO tranquila (`10⁻⁷` ups/bit·día):** `0.15 %` (`1,495 w`) / `1.03 %` (`40 KB`) sin *scrubber* $\rightarrow$ `1.97 × 10⁻⁶ %` (barrido cada `1 min`) / `3.29 × 10⁻⁸ %` (cada `1 s`).
+  - **LEO polar / SSO (`10⁻⁶` ups/bit·día):** **`13.93 %`** / **`64.22 %`** sin *scrubber* $\rightarrow$ `1.97 × 10⁻⁴ %` (`1 min`) / `3.29 × 10⁻⁶ %` (`1 s`).
+  - **LEO severa / SAA fuerte (`10⁻⁵` ups/bit·día):** **`100.00 %`** (`~13.8`–`94.4` DBE/año) sin *scrubber* $\rightarrow$ **`0.0197 %`** (`1 min`) / **`0.00033 %`** (`1 s`).
+- **Polaridad de inversión:** `77–79 %` `0 → 1` frente a `21–23 %` `1 → 0` (predominio de ceros en direcciones bajas, registros y `.bss`).
+- **Anomalías técnicas explicadas a nivel RTL/TB:**
+  1. `run=75` en `(0,1)` y `(1,1)` (`imem.mem[143]`): `scrubbed = 1` con `delta_cycles = 0` porque el saneamiento ocurre a `7,021` ciclos del final y el `+1` ciclo de `ST_SCRUB` queda absorbido por el sondeo sobre `uart_dat_wait`.
+  2. `run=95` en `(1,1)` (`cpu.cpuregs[4]`): *auto-scrubbing* oportunista (`cpuregs_scrub1/2`) sobre `x4` (`tp`, inactivo en `0xffffffe6`) sin coste de ciclos, al no restringirse por `reg_uses_rs1/rs2` como sí hace `reg_dbe_event` ([`picorv32.v`](../rtl/core/picorv32.v#L1644-L1665)).
+  3. `trap_cause = 0` en `run=1` y `run=44` de `(0,0)` y `(1,0)`: al producirse una violación Harvard `W^X` (`harv_err`), [`soc.v`](../rtl/top/soc.v#L256) activa `trap` vía `harv_fault_r` y `stop_trap` detiene XSim `1` ciclo antes de que `picorv32` muestree `bus_harv_err_i` y registre `TRAP_CAUSE_HARV_WX = 4`.
+
+### Rendimiento exacto del simulador XSim, ahorro real y escalado (`K` y paralelismo)
+- **Ahorro exacto determinista de ciclos RTL (`4 × 100`, `K = 8`):** **`2,263,993,779 → 1,455,915,023` ciclos** (**`808,078,756` ciclos netos ahorrados = `-35.69 %` / `1.555×`**), recortando los ciclos pre-inyección un **`87.04 %`** (`949.27 M → 123.05 M`, factor **`7.715×`**).
+- **Ahorro *wall-clock* validado cruzadamente:** la estimación por tasa `r_gold` (validada sobre [`results/xsim/val_ckpt_coremark/`](../results/xsim/val_ckpt_coremark/ckpt8/validate.log) `N = 25` con errores de solo **`-0.41 %`** en `(1,1)` y **`+0.19 %`** en `(0,0)` respecto a `K = 0` medido) arroja **`50,375.27 s` (`13.99 h`) $\rightarrow$ `31,240.87 s` (`8.68 h`)**, con ahorro neto de **`19,134.40 s` (`5.32 h`, `-37.98 %` / `1.612×`)**.
+- **Desglose del coste en XSim:**
+  - `t_inj` puro es despreciable (`~1.66 ms/corrida`, `0.002 %` de `t_ej_faulty`), `load_snap_slot` cuesta `~100–124 ms` (comparable a `restart`, `109–156 ms`), y `t_snap_gen` (`440.35 s` totales en las 4 configs) se amortiza en `~2` corridas.
+  - El coste por ciclo en XSim sube de `21.71 µs/cyc` en `(0,0)` a `25.58 µs/cyc` en `(1,1)` (`+17.8 %`) por mayor número de señales activas evaluadas (en FPGA a `100 MHz` CoreMark solo añade `+0.11 %` de ciclos). En corridas `Timed_Out`, XSim avanza `2.1–3.1×` más rápido (`7.8–10.6 µs/cyc`), aunque las `11` corridas `Timed_Out` de `(1,0)` siguen consumiendo el `20.44 %` de todo `Σ t_ej_faulty`.
+- **Techo de la Ley de Amdahl (`(1,1)`, `K → ∞`) y escalado con `N` y paralelismo:**
+  - El límite físico asintótico impuesto por `t_post_inj ≈ 50 %` es **`1.95×` (`-48.63 %`)** para `N = 100` y **`2.00×` (`-49.97 %`)** para `N = 1,000`; **`K = 8` captura ya el `87.5 %` de la reducción alcanzable** (`~6.7 min` adicionales en `(1,1)` al pasar a `K = 16` para `N = 100`, pero `~1.15 h` por config para `N = 1,000`).
+  - **Precisión muestral vs. coste:** `N = 300` estrecha la cota unilateral `95 %` de `(1,1)` a `≤ 0.99 %` (`≤ 3.70 %` por bloque) y `N = 1,000` a `≤ 0.30 %` (`≤ 1.14 %` por bloque). Ejecutando las `4` configuraciones en paralelo sobre los `8` núcleos del host (`~422 MB` pico por proceso `xsim`), `N = 100` (`K = 8`) baja de `8.68 h` a **`2.33 h`** (**`3.73×` / `-73.20 %`**, o **`6.02×` / `-83.38 %`** frente a `K = 0` secuencial), y trocear en `8` procesos permitiría completar `N = 100` en `~1.08 h` y `N = 1,000` en `~10.55 h`.
+
+### Siguientes pasos acordados (cierre semanal + propuestas P4)
+- **Pendiente inmediato (cierre de P3):** ejecutar síntesis *post-route* en Vivado con `IMEM = 32 KB` (`make synth APP=coremark SIM_FAST=0`) para completar la columna pendiente en la tabla de recursos FPGA de la entrada `[2026-12-10]`.
+- **Propuestas P4 tras la reunión del 14 de diciembre:**
+  1. **Infraestructura FI:** paralelismo multi-proceso en [`run_campaing.py`](../scripts/fi/xsim/run_campaing.py) (`4`–`8` *workers*), cuotas fijas por bloque (`N/3`), retardo de `1–2` ciclos antes de `stop_trap` ante `harv_err` (`trap_cause = 4`) y evaluación de `-debug` selectivo en `xelab`.
+  2. **Arquitectura RTL:** *background scrubber* hardware en [`bram_ecc.v`](../rtl/mem/bram_ecc.v) para acotar el riesgo de `DBE` en misiones largas y TMR selectivo sobre `uart.cfg_divider` (u otros registros persistentes de periféricos).
