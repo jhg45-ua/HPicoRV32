@@ -1,4 +1,50 @@
-\documentclass{article}
+\documentclass[a4paper,10pt]{article}
+\usepackage{carbon_style}
+\input{metrics}
+
+\hypersetup{
+  pdftitle={HPicoRV32 — Resultados de inyección de fallos 1-SEU en simulación},
+  pdfauthor={Proyecto HPicoRV32}
+}
+
 \begin{document}
-Hello from Oleafly.
+
+\carbonheader
+  {HPicoRV32 \;\textbullet\; INFORME TÉCNICO DE SIMULACIÓN FI}
+  {Evaluación 1-SEU de HPicoRV32 en Vivado XSim}
+  {Metodología no intrusiva, optimización por \textit{snapshots}, matriz de ablación en CoreMark y proyección LEO}
+  {\texttt{Rama: feature/fi-sim} \quad\textbar\quad \texttt{CoreMark (IMEM 32\,KB + DMEM 8\,KB)} \quad\textbar\quad Diciembre de 2026}
+
+% --- Fila de 4 KPIs ejecutivos (en el Paso 2.2 se enlazan a metrics.tex) ---
+\noindent
+\begin{minipage}[t]{0.238\textwidth}
+  \carbonkpi{0\,\%}{Fallos dañinos \texttt{(1,1)}}{IC 95\,\% Wilson: \texttt{[0, 3.7\,\%]}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.238\textwidth}
+  \carbonkpi{1.61$\times$}{Aceleración \textit{snapshots}}{De 13.99\,h a 8.68\,h (\texttt{K=8})}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.238\textwidth}
+  \carbonkpi{0 cyc}{Latencia TMR}{Saneamiento 100\,\% comb.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.238\textwidth}
+  \carbonkpi{0 diffs}{Equivalencia \textit{ckpts}}{Validado bit a bit en 4 estados}
+\end{minipage}
+
+\vspace{0.5em}
+
+\begin{carbonwarn}[Estado de la campaña oficial]
+  El oráculo DMEM \textit{ECC-aware} y la ejecución paralela (\texttt{-j 4}) están implementados y verificados en código (\texttt{feature/fi-sim}). Las cifras mostradas corresponden a la campaña \texttt{coremark\_active\_n100} y se actualizarán automáticamente vía \texttt{metrics.tex} al completar la corrida en el servidor Vivado.
+\end{carbonwarn}
+
+\section{Prueba de maquetación Carbon}
+Texto de verificación en \textbf{IBM Plex Sans} con identificador RTL \texttt{uut.dmem.u\_bram.mem} y etiquetas semánticas \badgeok{No\_Effect} \badgewarn{Latent} \badgeerr{Wrong\_Result} \badgeinfo{ECC-aware}.
+
+\section{Prueba de métricas y figura}
+Campaña \cmCampaignId{} ($N=\cmRuns$, \texttt{K=\cmCkptK}): dañinos en \texttt{(1,1)} = \cmHarmOO{} (IC 95\,\% \cmCiOO).
+
+\begin{figure}[htbp]
+  \includegraphics[width=\textwidth]{\figdir/01_mem_active_vs_full.\figext}
+  \caption{Prueba de carga de figura desde \texttt{\figdir}.}
+\end{figure}
+
 \end{document}

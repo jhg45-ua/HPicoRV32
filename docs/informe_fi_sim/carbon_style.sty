@@ -1,0 +1,202 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{carbon_style}[2026/12/14 IBM Carbon v11 White theme for HPicoRV32]
+
+% --- Idioma, fuentes (XeTeX) y geometría compacta A4 ---
+\RequirePackage[spanish,es-tabla,es-noshorthands]{babel}
+\RequirePackage{fontspec}
+\RequirePackage[a4paper,margin=1.9cm,top=2.1cm,bottom=2.0cm,headheight=14pt]{geometry}
+
+\setmainfont{IBM Plex Sans}[Scale=0.95]
+\setsansfont{IBM Plex Sans}[Scale=0.95]
+\setmonofont{IBM Plex Mono}[Scale=0.85]
+
+% --- Paquetes base ---
+\RequirePackage[table]{xcolor}
+\RequirePackage{amsmath,amssymb}
+\RequirePackage{graphicx}
+\RequirePackage{booktabs,tabularx,array,multirow}
+\RequirePackage{enumitem}
+\RequirePackage{titlesec}
+\RequirePackage{fancyhdr}
+\RequirePackage{caption}
+\RequirePackage[skins]{tcolorbox}
+\RequirePackage{hyperref}
+
+% --- Paleta oficial IBM Carbon v11 (Tema White) ---
+\definecolor{carbonWhite}{HTML}{FFFFFF}    % $background
+\definecolor{carbonGray10}{HTML}{F4F4F4}   % $layer-01
+\definecolor{carbonGray20}{HTML}{E0E0E0}   % $layer-accent-01 / $border-subtle-01
+\definecolor{carbonGray30}{HTML}{C6C6C6}   % $border-tile-01
+\definecolor{carbonGray50}{HTML}{8D8D8D}   % $border-strong-01
+\definecolor{carbonGray60}{HTML}{6F6F6F}   % $text-helper
+\definecolor{carbonGray70}{HTML}{525252}   % $text-secondary
+\definecolor{carbonGray80}{HTML}{393939}   % Exception
+\definecolor{carbonGray100}{HTML}{161616}  % $text-primary
+
+\definecolor{carbonBlue10}{HTML}{EDF5FF}   % $notification-info-background
+\definecolor{carbonBlue60}{HTML}{0F62FE}   % $interactive / $link-primary
+\definecolor{carbonBlue70}{HTML}{0043CE}   % $support-info
+
+\definecolor{carbonGreen10}{HTML}{DEFBE6}  % $notification-success-background
+\definecolor{carbonGreen60}{HTML}{198038}  % $support-success / No_Effect
+\definecolor{carbonGreen70}{HTML}{0E6027}
+
+\definecolor{carbonYellow10}{HTML}{FCF4D6} % $notification-warning-background
+\definecolor{carbonYellow30}{HTML}{F1C21B} % $support-warning / Latent
+
+\definecolor{carbonRed10}{HTML}{FFF1F1}    % $notification-error-background
+\definecolor{carbonRed60}{HTML}{DA1E28}    % $support-error / Wrong_Result
+\definecolor{carbonRed70}{HTML}{A2191F}
+
+\definecolor{carbonPurple60}{HTML}{8A3FFC} % Timed_Out
+
+% --- Color global de texto y enlaces ---
+\color{carbonGray100}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=carbonBlue60,
+  citecolor=carbonBlue60,
+  urlcolor=carbonBlue60
+}
+
+% --- Ritmo vertical y listas (rejilla compacta Carbon) ---
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.45em}
+\setlist{nosep, leftmargin=1.4em, itemsep=2pt}
+\setlength{\abovecaptionskip}{5pt}
+\setlength{\belowcaptionskip}{4pt}
+
+% --- Pies de figura y tabla (flush-left estilo Carbon) ---
+\captionsetup{
+  justification=raggedright,
+  singlelinecheck=false,
+  font=footnotesize,
+  labelfont={bf,color=carbonGray100},
+  textfont={color=carbonGray70}
+}
+
+% --- Títulos de sección (flush-left, numeración Blue 60 en mono) ---
+\titleformat{\section}
+  {\large\bfseries\color{carbonGray100}}
+  {\textcolor{carbonBlue60}{\texttt{\thesection.}}}
+  {0.55em}
+  {}
+  [\vspace{-0.35em}\textcolor{carbonGray20}{\rule{\textwidth}{0.6pt}}]
+\titlespacing*{\section}{0pt}{1.1em}{0.45em}
+
+\titleformat{\subsection}
+  {\normalsize\bfseries\color{carbonGray100}}
+  {\textcolor{carbonGray70}{\texttt{\thesubsection}}}
+  {0.5em}
+  {}
+\titlespacing*{\subsection}{0pt}{0.75em}{0.25em}
+
+% --- Cabeceras y pies de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\scriptsize\color{carbonGray70}\texttt{HPicoRV32}\;\textcolor{carbonGray30}{|}\;Resultados de inyección de fallos en simulación (Vivado XSim)}
+\rhead{\scriptsize\color{carbonGray70}Diciembre 2026}
+\lfoot{\scriptsize\color{carbonGray60}RV32I endurecido: TMR selectivo + Hsiao SEC-DED (39,32) + Harvard \texttt{W\^{}X}}
+\rfoot{\scriptsize\color{carbonGray100}\texttt{\thepage}}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{carbonGray20}\leaders\hrule height 0.5pt\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{carbonfirst}{%
+  \fancyhf{}%
+  \lfoot{\scriptsize\color{carbonGray60}Proyecto HPicoRV32 \;\textcolor{carbonGray30}{|}\; Informe técnico de simulación FI}%
+  \rfoot{\scriptsize\color{carbonGray100}\texttt{\thepage}}%
+  \renewcommand{\headrulewidth}{0pt}%
+}
+
+% --- Columnas y estilo Carbon Data Table ---
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\renewcommand{\arraystretch}{1.22}
+\newcommand{\carbonthead}{\rowcolor{carbonGray20}}
+
+% --- Cabecera ejecutiva Carbon (página 1, sin portada aparte) ---
+\newcommand{\carbonheader}[4]{%
+  \thispagestyle{carbonfirst}%
+  \noindent\textcolor{carbonBlue60}{\rule{\textwidth}{3pt}}\par\vspace{0.6em}%
+  {\scriptsize\ttfamily\color{carbonBlue60} #1}\par\vspace{0.25em}%
+  {\LARGE\bfseries\color{carbonGray100} #2\par}\vspace{0.25em}%
+  {\small\color{carbonGray70} #3\par}\vspace{0.55em}%
+  {\scriptsize\color{carbonGray60} #4\par}\vspace{0.45em}%
+  \noindent\textcolor{carbonGray20}{\rule{\textwidth}{0.7pt}}\par\vspace{0.6em}%
+}
+
+% --- Tarjeta KPI Carbon (Layer 01 Gray 10, esquinas rectas, borde norte Blue 60) ---
+\newcommand{\carbonkpi}[3]{%
+  \begin{tcolorbox}[
+    enhanced, sharp corners,
+    colback=carbonGray10,
+    colframe=carbonGray20,
+    boxrule=0.5pt,
+    borderline north={2pt}{0pt}{carbonBlue60},
+    left=7pt, right=7pt, top=6pt, bottom=6pt,
+    boxsep=0pt, nobeforeafter,
+    valign=top, height=1.85cm
+  ]
+    {\fontsize{14.4}{16.5}\selectfont\bfseries\color{carbonGray100} #1}\par\vspace{2pt}
+    {\footnotesize\bfseries\color{carbonGray100} #2}\par\vspace{1pt}
+    {\scriptsize\color{carbonGray70} #3}
+  \end{tcolorbox}%
+}
+
+% --- Notificaciones Inline low-contrast (Carbon v11: barra izquierda 3 pt) ---
+\newtcolorbox{carboninfo}[1][Nota técnica]{%
+  enhanced, sharp corners,
+  colback=carbonBlue10, colframe=carbonBlue10,
+  borderline west={3pt}{0pt}{carbonBlue70},
+  borderline north={0.4pt}{0pt}{carbonBlue70!25},
+  borderline south={0.4pt}{0pt}{carbonBlue70!25},
+  borderline east={0.4pt}{0pt}{carbonBlue70!25},
+  left=9pt, right=9pt, top=6pt, bottom=6pt,
+  fonttitle=\footnotesize\bfseries, coltitle=carbonGray100,
+  coltext=carbonGray100,
+  title={#1}, attach title to upper={\quad},
+  fontupper=\footnotesize,
+  before skip=6pt, after skip=6pt
+}
+
+\newtcolorbox{carbonwarn}[1][Aviso]{%
+  enhanced, sharp corners,
+  colback=carbonYellow10, colframe=carbonYellow10,
+  borderline west={3pt}{0pt}{carbonYellow30},
+  borderline north={0.4pt}{0pt}{carbonYellow30!45},
+  borderline south={0.4pt}{0pt}{carbonYellow30!45},
+  borderline east={0.4pt}{0pt}{carbonYellow30!45},
+  left=9pt, right=9pt, top=6pt, bottom=6pt,
+  fonttitle=\footnotesize\bfseries, coltitle=carbonGray100,
+  coltext=carbonGray100,
+  title={#1}, attach title to upper={\quad},
+  fontupper=\footnotesize,
+  before skip=6pt, after skip=6pt
+}
+
+\newtcolorbox{carbonsuccess}[1][Validado]{%
+  enhanced, sharp corners,
+  colback=carbonGreen10, colframe=carbonGreen10,
+  borderline west={3pt}{0pt}{carbonGreen60},
+  borderline north={0.4pt}{0pt}{carbonGreen60!25},
+  borderline south={0.4pt}{0pt}{carbonGreen60!25},
+  borderline east={0.4pt}{0pt}{carbonGreen60!25},
+  left=9pt, right=9pt, top=6pt, bottom=6pt,
+  fonttitle=\footnotesize\bfseries, coltitle=carbonGray100,
+  coltext=carbonGray100,
+  title={#1}, attach title to upper={\quad},
+  fontupper=\footnotesize,
+  before skip=6pt, after skip=6pt
+}
+
+% --- Etiquetas semánticas (Carbon Tags de esquinas rectas) ---
+\newcommand{\carbonbadge}[3]{%
+  \begingroup\setlength{\fboxsep}{2pt}%
+  \colorbox{#1}{\scriptsize\bfseries\color{#2}\,#3\,}%
+  \endgroup
+}
+\newcommand{\badgeok}[1]{\carbonbadge{carbonGreen10}{carbonGreen70}{#1}}
+\newcommand{\badgewarn}[1]{\carbonbadge{carbonYellow10}{carbonGray100}{#1}}
+\newcommand{\badgeerr}[1]{\carbonbadge{carbonRed10}{carbonRed70}{#1}}
+\newcommand{\badgeinfo}[1]{\carbonbadge{carbonBlue10}{carbonBlue70}{#1}}

@@ -1,0 +1,69 @@
+% =============================================================================
+% Métricas centralizadas de campaña FI — HPicoRV32 (CoreMark 4 x 100)
+% Fuente actual: results/xsim/coremark_active_n100/ (oráculo UART, K=8)
+% Al cerrar la campaña oficial del servidor: actualizar solo este archivo.
+% =============================================================================
+
+% --- Ruta y formato de las 5 figuras (cambiar a pdf al regenerar con --fmt png pdf) ---
+\newcommand{\figdir}{../../results/xsim/coremark_active_n100/plots}
+\newcommand{\figext}{png}
+
+% --- Metadatos de campaña ---
+\newcommand{\cmCampaignId}{\texttt{coremark\_active\_n100}}
+\newcommand{\cmRuns}{100}
+\newcommand{\cmSeed}{42}
+\newcommand{\cmCkptK}{8}
+\newcommand{\cmOracleStatus}{oráculo UART (\texttt{uart\_match}); oráculo DMEM \textit{ECC-aware} implementado y pendiente de ejecución en servidor}
+
+% --- Perfilado de memoria activa (CoreMark, IMEM 32 KB / DMEM 8 KB) ---
+\newcommand{\cmImemActiveW}{2\,535 / 8\,192}
+\newcommand{\cmImemActivePct}{30.9\,\%}
+\newcommand{\cmDmemActiveW}{643 / 2\,048}
+\newcommand{\cmDmemActivePct}{31.4\,\%}
+\newcommand{\cmRegsActive}{29 / 31 (93.5\,\%)}
+
+% --- Matriz de ablación 4 x 100 (ZZ=0,0 | OZ=1,0 | ZO=0,1 | OO=1,1) ---
+\newcommand{\cmNoEffZZ}{23}  \newcommand{\cmLatZZ}{43}  \newcommand{\cmWrongZZ}{15}  \newcommand{\cmToutZZ}{8}   \newcommand{\cmExcZZ}{11}
+\newcommand{\cmHarmZZ}{34.0\,\%}  \newcommand{\cmCiZZ}{[25.5, 43.7]\,\%}  \newcommand{\cmWeightZZ}{39.09\,\%}  \newcommand{\cmDurZZ}{1.96\,h}
+
+\newcommand{\cmNoEffOZ}{19}  \newcommand{\cmLatOZ}{45}  \newcommand{\cmWrongOZ}{15}  \newcommand{\cmToutOZ}{11}  \newcommand{\cmExcOZ}{10}
+\newcommand{\cmHarmOZ}{36.0\,\%}  \newcommand{\cmCiOZ}{[27.3, 45.8]\,\%}  \newcommand{\cmWeightOZ}{39.22\,\%}  \newcommand{\cmDurOZ}{2.23\,h}
+
+\newcommand{\cmNoEffZO}{65}  \newcommand{\cmLatZO}{33}  \newcommand{\cmWrongZO}{1}   \newcommand{\cmToutZO}{1}   \newcommand{\cmExcZO}{0}
+\newcommand{\cmHarmZO}{2.0\,\%}   \newcommand{\cmCiZO}{[0.6, 7.0]\,\%}    \newcommand{\cmWeightZO}{0.16\,\%}   \newcommand{\cmDurZO}{2.17\,h}
+
+\newcommand{\cmNoEffOO}{67}  \newcommand{\cmLatOO}{33}  \newcommand{\cmWrongOO}{0}   \newcommand{\cmToutOO}{0}   \newcommand{\cmExcOO}{0}
+\newcommand{\cmHarmOO}{0.0\,\%}   \newcommand{\cmCiOO}{[0.0, 3.7]\,\%}    \newcommand{\cmWeightOO}{0.00\,\%}   \newcommand{\cmDurOO}{2.33\,h}
+\newcommand{\cmUpperOO}{2.95\,\%}
+
+% --- Desglose en (1,1): reparaciones y latentes ---
+\newcommand{\cmDetTotalOO}{55}
+\newcommand{\cmScrubBramOO}{41}    % 21 IMEM + 20 DMEM
+\newcommand{\cmLatImemOO}{21}
+\newcommand{\cmLatDmemOO}{12}
+\newcommand{\cmLatCpuOO}{0}
+
+% --- Latencias de detección HW en (1,1) (mediana / media en ciclos @ 100 MHz) ---
+\newcommand{\cmDetTmrN}{2}
+\newcommand{\cmDetRegN}{12}   \newcommand{\cmDetRegMed}{519}      \newcommand{\cmDetRegMean}{12\,250}
+\newcommand{\cmDetDmemN}{20}  \newcommand{\cmDetDmemMed}{517\,244} \newcommand{\cmDetDmemMean}{1\,065\,823}
+\newcommand{\cmDetImemN}{21}  \newcommand{\cmDetImemMed}{444\,693} \newcommand{\cmDetImemMean}{1\,297\,694}
+
+% --- Ahorro de checkpoints (K=8) y paralelismo (-j 4) ---
+\newcommand{\cmCycSavedM}{808.1\,M}
+\newcommand{\cmCycSavedPct}{35.7\,\%}
+\newcommand{\cmTimeNoCkptH}{13.99\,h}
+\newcommand{\cmTimeSeqH}{8.68\,h}
+\newcommand{\cmTimeSavedH}{5.32\,h}
+\newcommand{\cmCkptSpeedup}{1.61$\times$}
+% Al ejecutar con -j 4, sustituir por valor medido en campaign_meta.json:
+\newcommand{\cmTimeParH}{2.33\,h}
+\newcommand{\cmParSpeedup}{3.73$\times$}
+\newcommand{\cmParTag}{proyectado \texttt{-j 4}}
+
+% --- Proyección Poisson DBE a 1 año en órbita LEO ---
+\newcommand{\cmLeoLatWords}{1\,495}
+\newcommand{\cmLeoSsoNoScrubLat}{13.93\,\%}
+\newcommand{\cmLeoSsoNoScrubFull}{64.22\,\%}
+\newcommand{\cmLeoSsoScrubMin}{1.97$\times$10$^{-4}$\,\%}
+\newcommand{\cmLeoSevScrubMin}{0.020\,\%}
