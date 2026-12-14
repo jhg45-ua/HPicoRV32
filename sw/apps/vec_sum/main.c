@@ -14,6 +14,8 @@
 #define UART_FLUSH_DLY 3000u
 #endif
 
+volatile uint32_t fi_result;
+
 // 3 * 300 * 4 B = 3,600 B en .bss (cabe sobradamente en los 8 KB de DMEM).
 // 'volatile' obliga a leer y escribir fisicamente en DMEM (impide que gcc -Os
 // precalcule la suma en compilacion y deje el bucle vacio).
@@ -52,6 +54,8 @@ void main(void) {
 
     init_vectors();
     uint32_t res = compute_and_hash();
+
+    fi_result = res;
 
     // Oraculo funcional limpio por UART (SIN contadores TMR/ECC para no generar
     // falsos Mismatch cuando un fallo sea corregido con exito)

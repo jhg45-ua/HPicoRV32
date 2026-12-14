@@ -34,8 +34,29 @@ set dmem_base        [get_env FI_DMEM_BASE     [expr {$imem_total_words * 4}]]
 set dmem_end         [expr {$dmem_base + ($dmem_total_words * 4)}]
 set golden_max_us    [get_env FI_GOLDEN_MAX_US 100000]
 
-if {$mem_scope eq "active" && ![file exists $mem_ranges_file]} {
-    puts "ERROR: No existe $mem_ranges_file (necesario para FI_MEM_SCOPE=active)."
+if {![file exists $mem_ranges_file]} {
+    puts "ERROR: No existe $mem_ranges_file (necesario para el oráculo RESULT en DMEM y FI_MEM_SCOPE=active)."
+    exit 1
+}
+
+# Localizar la fila RESULT (fi_result) generada por gen_mem_ranges.py
+set res_sym     ""
+set res_w_start -1
+set res_w_end   -1
+set rfp [open $mem_ranges_file r]
+while {[gets $rfp rline] >= 0} {
+    if {$rline eq ""} continue
+    set rcols [split $rline "\t"]
+    if {[lindex $rcols 0] eq "RESULT"} {
+        set res_sym     [lindex $rcols 1]
+        set res_w_start [lindex $rcols 4]
+        set res_w_end   [lindex $rcols 5]
+        break
+    }
+}
+close $rfp
+if {$res_w_start < 0 || $res_w_end < $res_w_start} {
+    puts "ERROR: No se encontró fila RESULT en $mem_ranges_file. Regenera con gen_mem_ranges.py."
     exit 1
 }
 
@@ -172,6 +193,86 @@ proc capture_arch_state {} {
     return [list $pc $regs]
 }
 
+# Matriz de paridad Hsiao SEC-DED (39,32) — idéntica a rtl/core/ecc_secded.v
+set HSIAO_MASKS {0x00003fff 0x00ffc00f 0x1f03c0f1 0xe31c4712 0x6d649924 0xb6a92a40 0xd8d23488}
+
+# Paridad XOR de bits (1 si el número de unos es impar, 0 si es par)
+proc bit_parity {x} {
+    set p 0
+    while {$x != 0} {
+        set x [expr {$x & ($x - 1)}]
+        set p [expr {$p ^ 1}]
+    }
+    return $p
+}
+
+# Decodifica una palabra física de 39b (hex) con Hsiao SEC-DED.
+# Devuelve {dato_32b estado} donde estado es: "ok", "sbe", "dbe", "mbe" o "err_x".
+proc hsiao_decode {raw_hex} {
+    global HSIAO_MASKS
+    set raw_hex [string trim $raw_hex]
+    if {![string is xdigit -strict $raw_hex]} {
+        return [list 0 "err_x"]
+    }
+    scan $raw_hex %llx word
+    set data_rx [expr {$word & 0xffffffff}]
+    set ecc_rx  [expr {($word >> 32) & 0x7f}]
+
+    # Recalcula los 7 bits de paridad y el síndrome
+    set ecc_calc 0
+    for {set p 0} {$p < 7} {incr p} {
+        if {[bit_parity [expr {$data_rx & [lindex $HSIAO_MASKS $p]}]]} {
+            set ecc_calc [expr {$ecc_calc | (1 << $p)}]
+        }
+    }
+    set syn [expr {$ecc_rx ^ $ecc_calc}]
+
+    if {$syn == 0} {
+        return [list $data_rx "ok"]
+    }
+    if {[bit_parity $syn] == 0} {
+        # Peso par != 0 -> error doble incorregible (DBE)
+        return [list $data_rx "dbe"]
+    }
+    if {($syn & ($syn - 1)) == 0} {
+        # Peso 1 -> SBE en un bit de paridad [38:32]; los 32b de datos están intactos
+        return [list $data_rx "sbe"]
+    }
+    # Peso impar -> busca la columna de datos [0..31] cuyo síndrome coincida
+    for {set i 0} {$i < 32} {incr i} {
+        set col 0
+        for {set p 0} {$p < 7} {incr p} {
+            if {([lindex $HSIAO_MASKS $p] >> $i) & 1} {
+                set col [expr {$col | (1 << $p)}]
+            }
+        }
+        if {$syn == $col} {
+            return [list [expr {$data_rx ^ (1 << $i)}] "sbe"]
+        }
+    }
+    # Error de 3+ bits con síndrome impar no perteneciente a ninguna columna
+    return [list $data_rx "mbe"]
+}
+
+# Lee el rango [w_start..w_end] de DMEM y devuelve lista de pares {dato_32b estado}
+proc capture_mem_result {w_start w_end use_ecc} {
+    set vals {}
+    for {set w $w_start} {$w <= $w_end} {incr w} {
+        set raw [string trim [get_value -radix hex "/tb_fi_soc/uut/dmem/u_bram/mem\[$w\]"]]
+        if {$use_ecc} {
+            lappend vals [hsiao_decode $raw]
+        } else {
+            if {![string is xdigit -strict $raw]} {
+                lappend vals [list 0 "err_x"]
+            } else {
+                scan $raw %llx word
+                lappend vals [list [expr {$word & 0xffffffff}] "ok"]
+            }
+        }
+    }
+    return $vals
+}
+
 # Helper: imprime estadisticas de una lista de valores numericos
 proc print_stat {label vals unit} {
     set n [llength $vals]
@@ -223,6 +324,17 @@ set g_regs   [lindex $g_arch 1]
 if {$g_done != 1 || $g_trap != 0} {
     puts "ERROR: Golden Run fallo (done=$g_done trap=$g_trap)."
     exit 1
+}
+
+# Captura el oráculo funcional en DMEM (fi_result) y verifica integridad en Golden Run
+set g_mem_res [capture_mem_result $res_w_start $res_w_end $cfg_ecc]
+set g_mem_res_hex {}
+foreach pair $g_mem_res {
+    if {[lindex $pair 1] ne "ok"} {
+        puts "ERROR: Golden Run produjo estado inválido en $res_sym: $pair"
+        exit 1
+    }
+    lappend g_mem_res_hex [format "0x%08x" [lindex $pair 0]]
 }
 
 set win_len        [expr {$g_cycles - $g_warmup}]
@@ -301,6 +413,8 @@ puts [format {  Objetivos: CPU_SOC=%d bits (cpuregs activos=%d/31 [%.1f%%] mask=
     $num_cpu_targets $g_regs_used $g_regs_pct $g_reg_mask_hex \
     $num_imem_words $imem_total_words $imem_pct $mem_bits \
     $num_dmem_words $dmem_total_words $dmem_pct $mem_bits]
+puts [format {  Oraculo:   DMEM %s[%d..%d] (%d w) = %s} \
+    $res_sym $res_w_start $res_w_end [llength $g_mem_res] [join $g_mem_res_hex " "]]
 puts "  CSV:       $out_csv"
 if {[llength $snap_table] > 0} {
     puts [format {  Checkpts:  %d tramos (%d snapshots generados en %.2f ms): %s} \
@@ -309,10 +423,9 @@ if {[llength $snap_table] > 0} {
     puts "  Checkpts:  desactivados (arranque desde ciclo 0)"
 }
 
-# 4. Abrir CSV (29 columnas: P0/P1 + snap_slot al final) e inicializar contadores de resumen
+# 4. Abrir CSV (30 columnas: P0/P1 + mem_res_match + snap_slot al final) e inicializar contadores de resumen
 set csv_fp [open $out_csv w]
-puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us,golden_cycles,overhead_us,snap_slot"
-
+puts $csv_fp "run_id,tmr,ecc,seed,block,domain,target,bit,inj_cycle,outcome,mem_res_match,uart_match,regs_phys_match,pc_match,trap_cause,scrubbed,detect_src,final_cycles,delta_cycles,detect_latency,trap_latency,wall_ms,golden_us,t_pre_inj_us,t_inj_us,t_post_inj_us,t_ej_faulty_us,golden_cycles,overhead_us,snap_slot"
 # 5. Bucle principal de 1-SEU (sorteo independiente de 1/3 por ejecuccion)
 # cnt -> resultados globales por categoria; btot/bcat/bscrub -> desglose por bloque (CPU_SOC, IMEM, DMEM)
 array set cnt {No_Effect 0 Latent 0 Wrong_Result 0 Timed_Out 0 Exception 0}
@@ -427,6 +540,21 @@ for {set r 0} {$r < $num_runs} {incr r} {
     set f_ulen   [get_value -radix unsigned /tb_fi_soc/uart_len]
     set f_ubytes [get_value -radix hex      /tb_fi_soc/uart_bytes]
     set uart_match [expr {$f_ulen == $g_ulen && $f_ubytes eq $g_ubytes ? 1 : 0}]
+    
+    # Oráculo oficial en DMEM (ECC-aware si cfg_ecc=1): válido si estado es ok/sbe y dato 32b coincide
+    set f_mem_res [capture_mem_result $res_w_start $res_w_end $cfg_ecc]
+    set mem_res_match 1
+    set n_res [llength $g_mem_res]
+    for {set i 0} {$i < $n_res} {incr i} {
+        set g_data [lindex [lindex $g_mem_res $i] 0]
+        set f_pair [lindex $f_mem_res $i]
+        set f_data [lindex $f_pair 0]
+        set f_stat [lindex $f_pair 1]
+        if {($f_stat ne "ok" && $f_stat ne "sbe") || $f_data != $g_data} {
+            set mem_res_match 0
+            break
+        }
+    }
 
     set delta_cycles [expr {$f_cycles - $g_cycles}]
     set trap_latency [expr {$f_trap == 1 ? ($f_cycles - $inj_cycle) : -1}]
@@ -457,14 +585,16 @@ for {set r 0} {$r < $num_runs} {incr r} {
         if {$scrubbed == 1} { incr bscrub($block) }
     }
 
-    # Clasificacion Travessini (5 categorias)
+    # Clasificacion Travessini (5 categorias):
+    # - Wrong_Result usa el oráculo en DMEM (mem_res_match, ECC-aware)
+    # - Si mem_res_match=1 pero uart_match=0 (ej. SEU en uart.cfg_divider), pasa a Latent
     if {$f_trap == 1} {
         set outcome "Exception"
     } elseif {$f_done == 0} {
         set outcome "Timed_Out"
-    } elseif {$uart_match == 0} {
+    } elseif {$mem_res_match == 0} {
         set outcome "Wrong_Result"
-    } elseif {$regs_phys_match == 1 && $pc_match == 1 && $mem_clean == 1} {
+    } elseif {$regs_phys_match == 1 && $pc_match == 1 && $mem_clean == 1 && $uart_match == 1} {
         set outcome "No_Effect"
     } else {
         set outcome "Latent"
@@ -488,7 +618,7 @@ for {set r 0} {$r < $num_runs} {incr r} {
 
     puts $csv_fp [join [list \
         $run_id $cfg_tmr $cfg_ecc $base_seed $block $domain $tlabel $bit $inj_cycle \
-        $outcome $uart_match $regs_phys_match $pc_match $f_cause $scrubbed $det_src \
+        $outcome $mem_res_match $uart_match $regs_phys_match $pc_match $f_cause $scrubbed $det_src \
         $f_cycles $delta_cycles $detect_latency $trap_latency $wall_ms \
         $g_ej_us $t_pre_inj_us $t_inj_us $t_post_inj_us $t_ej_faulty_us \
         $g_cycles $overhead_us $used_snap] ","]

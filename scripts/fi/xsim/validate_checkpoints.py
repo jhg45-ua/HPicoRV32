@@ -24,7 +24,7 @@ VAL_DIR = REPO_ROOT / "build" / "xsim" / "val_ckpt"
 # Columnas deterministas que deben coincidir 100 % entre ciclo 0 y snapshot
 CHECK_COLS = (
     "block", "domain", "target", "bit", "inj_cycle",
-    "outcome", "uart_match", "regs_phys_match", "pc_match",
+    "outcome", "mem_res_match", "uart_match", "regs_phys_match", "pc_match",
     "trap_cause", "scrubbed", "detect_src",
     "final_cycles", "delta_cycles", "detect_latency", "trap_latency",
 )

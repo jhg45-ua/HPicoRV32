@@ -17,6 +17,7 @@ Uso:
 
 import argparse
 import csv
+import json
 import math
 import os
 import re
@@ -148,6 +149,15 @@ def parse_log_summary(log_path: Path):
     if not m_total:
         raise ValueError(f"No se encontró 'RESUMEN FINAL XSim' en {log_path}")
 
+    # Ejemplo en log: Objetivos: CPU_SOC=2677 bits (...) | IMEM=2557/8192 (...) | DMEM=648/2048 (...)
+    m_obj = re.search(
+        r"Objetivos:\s+CPU_SOC=(\d+)\s+bits.*?IMEM=(\d+)/\d+.*?DMEM=(\d+)/\d+",
+        text,
+    )
+    cpu_bits = int(m_obj.group(1)) if m_obj else None
+    imem_active_w = int(m_obj.group(2)) if m_obj else COREMARK_ACTIVE_IMEM_WORDS
+    dmem_active_w = int(m_obj.group(3)) if m_obj else COREMARK_ACTIVE_DMEM_WORDS
+
     return {
         "warmup": int(m_golden.group(1)),
         "golden_cycles": int(m_golden.group(2)),
@@ -155,21 +165,33 @@ def parse_log_summary(log_path: Path):
         "t_snap_gen_ms": t_snap_gen_ms,
         "snaps_by_slot": snaps_by_slot,
         "total_s": float(m_total.group(1)),
+        "cpu_bits": cpu_bits,
+        "imem_active_w": imem_active_w,
+        "dmem_active_w": dmem_active_w,
     }
 
 
 def load_campaign_data(campaign_dir: Path):
-    """Carga los 4 pares CSV + log de la matriz de ablación CoreMark."""
+    """Carga los 4 pares CSV + log (y campaign_meta.json si existe) de la matriz CoreMark."""
     campaign = {}
+    has_mem_oracle = False
     for cfg_key, _label, stem in CONFIGS:
         csv_path = campaign_dir / f"{stem}.csv"
         log_path = campaign_dir / f"{stem}.log"
         if not csv_path.exists() or not log_path.exists():
             raise FileNotFoundError(f"Falta {csv_path} o {log_path}")
+        rows = load_csv(csv_path)
+        if rows and "mem_res_match" in rows[0]:
+            has_mem_oracle = True
         campaign[cfg_key] = {
-            "rows": load_csv(csv_path),
+            "rows": rows,
             "log": parse_log_summary(log_path),
         }
+    CAT_LABELS["Wrong_Result"] = (
+        "Wrong_Result (SDC DMEM)" if has_mem_oracle else "Wrong_Result (SDC UART)"
+    )
+    meta_path = campaign_dir / "campaign_meta.json"
+    campaign["_meta"] = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else None
     return campaign
 
 
@@ -197,17 +219,16 @@ def clopper_pearson_upper_zero(n: int, alpha: float = 0.05) -> float:
     return 1.0 - (alpha ** (1.0 / n))
 
 
-def post_stratified_harmful(rows, cfg_key: str) -> float:
-    """Calcula la tasa dañina ponderada por bits físicos activos (AVF bajo flujo uniforme).
-
-    El orquestador sortea 1/3 de las corridas por bloque, sobrerrepresentando CPU_SOC (~2 % de los
-    bits activos). Esta función repondera cada estrato según su número real de bits activos.
-    """
+def post_stratified_harmful(rows, cfg_key: str, log: dict = None) -> float:
+    """Calcula la tasa dañina ponderada por bits físicos activos (AVF bajo flujo uniforme)."""
     mem_bits = 39 if cfg_key.endswith(",1") else 32
+    cpu_b = (log.get("cpu_bits") if log else None) or CPU_SOC_BITS[cfg_key]
+    imem_w = (log.get("imem_active_w") if log else None) or COREMARK_ACTIVE_IMEM_WORDS
+    dmem_w = (log.get("dmem_active_w") if log else None) or COREMARK_ACTIVE_DMEM_WORDS
     bits_by_block = {
-        "CPU_SOC": CPU_SOC_BITS[cfg_key],
-        "IMEM": COREMARK_ACTIVE_IMEM_WORDS * mem_bits,
-        "DMEM": COREMARK_ACTIVE_DMEM_WORDS * mem_bits,
+        "CPU_SOC": cpu_b,
+        "IMEM": imem_w * mem_bits,
+        "DMEM": dmem_w * mem_bits,
     }
     total_bits = sum(bits_by_block.values())
 
@@ -497,17 +518,19 @@ def plot_02_coremark_ablation_ci(plt, campaign, out_path: Path, dpi: int):
     ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, frameon=False, fontsize=8.5)
 
     # --- Panel B: Dañinos crudos + IC 95 % Wilson + ponderación física por bits activos ---
-    raw_pct, err_lo, err_hi, weighted_pct = [], [], [], []
+    raw_k, raw_n, raw_pct, err_lo, err_hi, weighted_pct = [], [], [], [], [], []
     for cfg_key, _lbl, _stem in CONFIGS:
         rows = campaign[cfg_key]["rows"]
         k = sum(1 for r in rows if r["outcome"] in HARMFUL_CATS)
         n = len(rows)
         lo, hi = wilson_ci(k, n)
         p = k / n
+        raw_k.append(k)
+        raw_n.append(n)
         raw_pct.append(p * 100.0)
         err_lo.append(max(0.0, (p - lo) * 100.0))
         err_hi.append(max(0.0, (hi - p) * 100.0))
-        weighted_pct.append(post_stratified_harmful(rows, cfg_key) * 100.0)
+        weighted_pct.append(post_stratified_harmful(rows, cfg_key, campaign[cfg_key]["log"]) * 100.0)
 
     ax2.bar(xs, raw_pct, width=0.48, color=[CARBON_RED, CARBON_ORANGE, CARBON_BLUE, CARBON_GREEN],
             alpha=0.88, edgecolor=CARBON_TEXT, linewidth=0.7,
@@ -518,17 +541,17 @@ def plot_02_coremark_ablation_ci(plt, campaign, out_path: Path, dpi: int):
                 linewidth=1.1, zorder=5, label="Tasa ponderada por tamaño real en bits")
 
     # Etiquetas numéricas claras junto a cada barra y rombo
-    for x, r_val, hi_e, w_val in zip(xs, raw_pct, err_hi, weighted_pct):
+    for x, k_val, n_val, r_val, hi_e, w_val in zip(xs, raw_k, raw_n, raw_pct, err_hi, weighted_pct):
         if r_val > 5:
             ax2.text(x, r_val + hi_e + 1.5, f"Cruda: {r_val:.0f}%\nPond.: {w_val:.1f}%",
                      ha="center", va="bottom", fontsize=8.8, fontweight="bold", family="monospace", color=CARBON_TEXT)
         elif r_val > 0:
-            ax2.text(x, r_val + hi_e + 1.8, f"Cruda: {r_val:.0f}% (2/100)\nPond.: {w_val:.2f}%",
+            ax2.text(x, r_val + hi_e + 1.8, f"Cruda: {r_val:.0f}% ({k_val}/{n_val})\nPond.: {w_val:.2f}%",
                      ha="center", va="bottom", fontsize=8.8, fontweight="bold", family="monospace", color="#0043CE")
         else:
-            cp_one_sided = clopper_pearson_upper_zero(100) * 100.0
+            cp_one_sided = clopper_pearson_upper_zero(n_val) * 100.0
             ax2.text(x, hi_e + 1.8,
-                     f"0/100 (0.0%)\nIC Wilson ≤ {hi_e:.2f}%\n(unilat. 95% ≤ {cp_one_sided:.2f}%)",
+                     f"0/{n_val} (0.0%)\nIC Wilson ≤ {hi_e:.2f}%\n(unilat. 95% ≤ {cp_one_sided:.2f}%)",
                      ha="center", va="bottom", fontsize=8.4, fontweight="bold", family="monospace", color=CARBON_GREEN)
 
     ax2.set_xticks(xs)
@@ -637,11 +660,12 @@ def plot_03_checkpoints_savings_amdahl(plt, campaign, val_data, out_path: Path, 
     t_real_h = savings["tot_t_actual_s"] / 3600.0
     t_sav_h = savings["tot_t_saved_s"] / 3600.0
     cyc_sav_m = savings["tot_cyc_saved"] / 1e6
+    cyc_sav_pct = 100.0 * savings["tot_cyc_saved"] / savings["tot_cyc_no_ckpt"]
     sp_camp = savings["tot_t_est_no_s"] / savings["tot_t_actual_s"]
     ax2.text(
         0.97, 0.05,
         f"Campaña real 4×100 (K=8):\n"
-        f"• Ciclos: -{cyc_sav_m:.1f} M (-35.7%)\n"
+        f"• Ciclos: -{cyc_sav_m:.1f} M (-{cyc_sav_pct:.1f}%)\n"
         f"• Tiempo: {t_no_h:.2f} h → {t_real_h:.2f} h\n"
         f"• Ahorro: {t_sav_h:.2f} h ({sp_camp:.2f}×)",
         transform=ax2.transAxes, ha="right", va="bottom", fontsize=8.3, family="monospace", color=CARBON_TEXT,
@@ -666,24 +690,32 @@ def plot_03_checkpoints_savings_amdahl(plt, campaign, val_data, out_path: Path, 
 def plot_04_detect_latency_exposure(plt, campaign, out_path: Path, dpi: int):
     """Figura 4: Latencias de detección HW en (1,1) en escala logarítmica (ciclos y ms @ 100 MHz)."""
     rows = campaign["1,1"]["rows"]
-    detectors = [
-        ("tmr_pc", "TMR PC\n(tmr_pc, n=2)", CARBON_GREEN),
-        ("reg_sbe", "cpuregs ECC\n(reg_sbe, n=12)", CARBON_BLUE),
-        ("dmem_sbe", "DMEM ECC\n(dmem_sbe, n=20)", CARBON_ORANGE),
-        ("imem_sbe", "IMEM ECC\n(imem_sbe, n=21)", CARBON_RED),
+    raw_detectors = [
+        ("tmr_pc", "TMR PC", CARBON_GREEN),
+        ("tmr_ctrl", "TMR Ctrl", CARBON_TEAL),
+        ("reg_sbe", "cpuregs ECC", CARBON_BLUE),
+        ("dmem_sbe", "DMEM ECC", CARBON_ORANGE),
+        ("imem_sbe", "IMEM ECC", CARBON_RED),
     ]
+    detectors = []
+    for src, title_d, color in raw_detectors:
+        cnt_d = sum(1 for r in rows if r["detect_src"] == src)
+        if cnt_d > 0:
+            detectors.append((src, f"{title_d}\n({src}, n={cnt_d})", color))
+    n_det_total = sum(1 for r in rows if r["detect_src"] != "none")
 
     fig, ax = plt.subplots(figsize=(10.2, 5.4))
     style_axes(ax)
     ax.set_yscale("log")
 
-    xs = [1, 2, 3, 4]
-    # En escala log no existe el 0 exacto: representamos tmr_pc=0 en y=1 con etiqueta explícita "0 cyc"
+    xs = list(range(1, len(detectors) + 1))
+    mean_labeled = False
+    # En escala log no existe el 0 exacto: representamos tmr_*=0 en y=1 con etiqueta explícita "0 cyc"
     for idx, (src, _lbl, color) in enumerate(detectors, start=1):
         vals = [int(r["detect_latency"]) for r in rows if r["detect_src"] == src]
         plot_vals = [max(v, 1) for v in vals]
 
-        if src != "tmr_pc":
+        if not src.startswith("tmr_"):
             ax.boxplot(
                 [plot_vals], positions=[idx], widths=0.42, showfliers=False,
                 medianprops=dict(color=CARBON_TEXT, linewidth=2.2),
@@ -701,13 +733,15 @@ def plot_04_detect_latency_exposure(plt, campaign, out_path: Path, dpi: int):
 
         med = statistics.median(vals)
         mean_v = statistics.mean(vals)
-        if src == "tmr_pc":
+        if src.startswith("tmr_"):
             ax.text(idx, 2.0, "0 cyc exactos\n(0 ns, 100% comb.)", ha="center", va="bottom",
                     fontsize=9, fontweight="bold", color=color)
         else:
             # Marcar media con rombo y etiqueta clara encima del máximo
+            lbl_mean = "Media aritmética" if not mean_labeled else None
+            mean_labeled = True
             ax.scatter([idx], [mean_v], marker="D", s=55, color=CARBON_TEXT, zorder=5,
-                       label="Media aritmética" if idx == 2 else None)
+                       label=lbl_mean)
             top_y = max(plot_vals) * 1.45
             med_ms = (med / SYS_CLK_HZ) * 1e3
             mean_ms = (mean_v / SYS_CLK_HZ) * 1e3
@@ -724,7 +758,7 @@ def plot_04_detect_latency_exposure(plt, campaign, out_path: Path, dpi: int):
     ax.set_xticklabels([d[1] for d in detectors], fontsize=9.5, color=CARBON_TEXT)
     ax.set_ylim(0.7, 6.0e7)
     ax.set_ylabel("Latencia de detección HW (ciclos RTL, escala log)", fontsize=10.2, color=CARBON_TEXT)
-    ax.set_title("Brecha de latencia de saneamiento en (1,1) — 55 detecciones sobre N=100",
+    ax.set_title(f"Brecha de latencia de saneamiento en (1,1) — {n_det_total} detecciones sobre N={len(rows)}",
                  loc="left", fontsize=12.0, fontweight="bold", color=CARBON_TEXT, pad=20)
     ax.text(0.0, 1.015, "Comparativa TMR inmediato vs. ECC oportunista (cpuregs) vs. ECC por demanda (BRAM)",
             transform=ax.transAxes, ha="left", va="bottom", fontsize=9.0, color=CARBON_MUTED)
@@ -741,11 +775,17 @@ def plot_04_detect_latency_exposure(plt, campaign, out_path: Path, dpi: int):
     ax_r.set_ylabel("Tiempo físico equivalente en FPGA @ 100 MHz (ms)", fontsize=10.2, color=CARBON_TEXT)
 
     # Anotación compacta sobre la zona libre izquierda (sin invadir la etiqueta de DMEM)
+    lat_tot = sum(1 for r in rows if r["outcome"] == "Latent")
+    def _blk_lat(blk):
+        sub = [r for r in rows if r["block"] == blk]
+        lat_blk = sum(1 for r in sub if r["outcome"] == "Latent")
+        return f"{lat_blk}/{len(sub)} ({100.0*lat_blk/len(sub):.0f}%)" if sub else "0/0"
+
     ax.text(
         0.02, 0.96,
-        "Además, 33/100 quedaron Latent:\n"
-        "• IMEM: 21/42 (50%) | DMEM: 12/34 (35%)\n"
-        "• CPU_SOC: 0/24 (0%)",
+        f"Además, {lat_tot}/{len(rows)} quedaron Latent:\n"
+        f"• IMEM: {_blk_lat('IMEM')} | DMEM: {_blk_lat('DMEM')}\n"
+        f"• CPU_SOC: {_blk_lat('CPU_SOC')}",
         transform=ax.transAxes, ha="left", va="top", fontsize=8.4, color=CARBON_TEXT,
         bbox=dict(boxstyle="round,pad=0.35", facecolor="#FFF8E1", edgecolor=CARBON_YELLOW, lw=1.1),
     )
@@ -762,6 +802,15 @@ def plot_05_p4_roadmap_leo_parallel(plt, campaign, out_path: Path, dpi: int):
     style_axes(ax1)
     style_axes(ax2)
 
+    # Estimación de palabras latentes en (1,1) a partir de la fracción Latent real en IMEM y DMEM
+    rows11 = campaign["1,1"]["rows"]
+    log11 = campaign["1,1"]["log"]
+    imem_sub = [r for r in rows11 if r["block"] == "IMEM"]
+    dmem_sub = [r for r in rows11 if r["block"] == "DMEM"]
+    lat_imem_f = sum(1 for r in imem_sub if r["outcome"] == "Latent") / max(len(imem_sub), 1)
+    lat_dmem_f = sum(1 for r in dmem_sub if r["outcome"] == "Latent") / max(len(dmem_sub), 1)
+    lat_words = round(lat_imem_f * log11["imem_active_w"] + lat_dmem_f * log11["dmem_active_w"])
+
     # --- Panel A: Probabilidad de >= 1 DBE en 1 año (365 días) en órbita LEO ---
     orbits = [
         ("LEO tranquila\n($r = 10^{-7}$ /bit·día)", 1e-7),
@@ -769,7 +818,7 @@ def plot_05_p4_roadmap_leo_parallel(plt, campaign, out_path: Path, dpi: int):
         ("LEO severa / SAA\n($r = 10^{-5}$ /bit·día)", 1e-5),
     ]
     scenarios = [
-        ("Sin scrubber (1,495 w latentes)", lambda r: leo_dbe_probability(r, 365.0, 1495, None), CARBON_ORANGE),
+        (f"Sin scrubber ({lat_words:,} w latentes)", lambda r: leo_dbe_probability(r, 365.0, lat_words, None), CARBON_ORANGE),
         ("Sin scrubber (40 KB = 10,240 w)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, None), CARBON_RED),
         ("Scrubber cada 1 min (40 KB)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, 60.0 / 86400.0), CARBON_BLUE),
         ("Scrubber cada 1 s (40 KB)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, 1.0 / 86400.0), CARBON_GREEN),
@@ -798,9 +847,14 @@ def plot_05_p4_roadmap_leo_parallel(plt, campaign, out_path: Path, dpi: int):
 
     # --- Panel B: Proyección de tiempo de campaña 4xN con paralelismo en 8 núcleos ---
     savings = compute_campaign_savings(campaign)["per_cfg"]
-    # Tiempos exactos para N=100 (medidos) y escalado lineal para N=1000 en K=8
+    meta = campaign.get("_meta")
     t100_seq = sum(v["t_actual_s"] for v in savings.values()) / 3600.0
-    t100_par4 = max(v["t_actual_s"] for v in savings.values()) / 3600.0
+    if meta and meta.get("jobs", 1) >= 4 and meta.get("wall_parallel_s"):
+        t100_par4 = meta["wall_parallel_s"] / 3600.0
+        par4_lbl = f"4 configs en paralelo\n({meta['jobs']} núcleos, medido)"
+    else:
+        t100_par4 = max(v["t_actual_s"] for v in savings.values()) / 3600.0
+        par4_lbl = "4 configs en paralelo\n(4 núcleos, estimado)"
     t100_par8 = t100_seq / 8.0
 
     t1000_cfgs = {
@@ -813,7 +867,7 @@ def plot_05_p4_roadmap_leo_parallel(plt, campaign, out_path: Path, dpi: int):
 
     modes = [
         ("Secuencial\n(1 núcleo)", [t100_seq, t1000_seq], CARBON_GRAY60),
-        ("4 configs en paralelo\n(4 núcleos)", [t100_par4, t1000_par4], CARBON_BLUE),
+        (par4_lbl, [t100_par4, t1000_par4], CARBON_BLUE),
         ("Sharding ideal\n(8 núcleos)", [t100_par8, t1000_par8], CARBON_GREEN),
     ]
     gx = [0.0, 1.0]
@@ -854,7 +908,7 @@ def print_data_summary(campaign, val_data):
         rows = campaign[cfg_key]["rows"]
         harm = sum(1 for r in rows if r["outcome"] in HARMFUL_CATS)
         lo, hi = wilson_ci(harm, len(rows))
-        w_rate = post_stratified_harmful(rows, cfg_key) * 100.0
+        w_rate = post_stratified_harmful(rows, cfg_key, campaign[cfg_key]["log"]) * 100.0
         print(f"  ({cfg_key}) N={len(rows)} | cruda={harm}% IC95=[{lo*100:.2f}%, {hi*100:.2f}%] | ponderada={w_rate:.2f}%")
 
     sav = compute_campaign_savings(campaign)
@@ -872,9 +926,10 @@ def main():
                     help="Directorio con los 4 CSV/log de campaña (def: results/xsim/coremark_active_n100)")
     ap.add_argument("--val-dir", type=Path, default=DEFAULT_VAL_DIR,
                     help="Directorio con validación base/ckpt2/ckpt8 (def: results/xsim/val_ckpt_coremark)")
-    ap.add_argument("-o", "--out-dir", type=Path, default=DEFAULT_OUT_DIR,
-                    help="Carpeta de salida de las gráficas (def: results/xsim/coremark_active_n100/plots)")
-    ap.add_argument("--fmt", choices=("png", "svg", "pdf"), default="png", help="Formato de salida (def: png)")
+    ap.add_argument("-o", "--out-dir", type=Path, default=None,
+                    help="Carpeta de salida (def: <campaign-dir>/plots)")
+    ap.add_argument("--fmt", nargs="+", choices=("png", "svg", "pdf"), default=["png"],
+                    help="Formatos de salida (def: png; ej: --fmt png pdf)")
     ap.add_argument("--dpi", type=int, default=300, help="Resolución en DPI para PNG (def: 300)")
     ap.add_argument("--check-data", action="store_true",
                     help="Solo verifica los cálculos leyendo CSV/logs sin generar gráficas")
@@ -907,7 +962,8 @@ def main():
         "axes.facecolor": "white",
     })
 
-    args.out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = args.out_dir if args.out_dir is not None else (args.campaign_dir / "plots")
+    out_dir.mkdir(parents=True, exist_ok=True)
     outputs = [
         ("01_mem_active_vs_full", lambda p: plot_01_mem_active_vs_full(plt, campaign, p, args.dpi)),
         ("02_coremark_ablation_ci", lambda p: plot_02_coremark_ablation_ci(plt, campaign, p, args.dpi)),
@@ -916,10 +972,11 @@ def main():
         ("05_p4_roadmap_leo_parallel", lambda p: plot_05_p4_roadmap_leo_parallel(plt, campaign, p, args.dpi)),
     ]
 
-    for stem, draw_fn in outputs:
-        out_file = args.out_dir / f"{stem}.{args.fmt}"
-        draw_fn(out_file)
-        print(f"  [OK] {out_file}")
+    for fmt in args.fmt:
+        for stem, draw_fn in outputs:
+            out_file = out_dir / f"{stem}.{fmt}"
+            draw_fn(out_file)
+            print(f"  [OK] {out_file}")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,8 @@ volatile ee_s32 seed3_volatile = 0x8;
 volatile ee_s32 seed4_volatile = ITERATIONS;
 volatile ee_s32 seed5_volatile = 0;
 
+volatile uint32_t fi_result[5];
+
 /* 2. Temporización hardware mediante contador rdcycle de 32 bits */
 static inline CORETIMETYPE barebones_clock(void) {
 #ifdef SIM_FAST
@@ -209,12 +211,18 @@ void portable_init(core_portable *p, int *argc, char *argv[]) {
 }
 
 void portable_fini(core_portable *p) {
-#ifdef SIM_FAST
     // Recuperamos results[0] desde &(results[0].port) sin tocar external/coremark/
     // Formato fijo: "CM E=0000 L=E714 M=1FD7 S=8E3A F=E714\r\n" (39 bytes <= 64 B)
     const core_results *res = (const core_results *)(
         (const uint8_t *)p - offsetof(core_results, port)
     );
+
+    fi_result[0] = (uint32_t)(uint16_t)res->err;
+    fi_result[1] = (uint32_t)res->crclist;
+    fi_result[2] = (uint32_t)res->crcmatrix;
+    fi_result[3] = (uint32_t)res->crcstate;
+    fi_result[4] = (uint32_t)res->crc;
+#ifdef SIM_FAST
     puts("CM E=");
     puthex16((uint16_t)res->err);
     puts(" L=");
