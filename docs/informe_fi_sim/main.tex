@@ -32,10 +32,6 @@
 
 \vspace{0.45em}
 
-\begin{carbonwarn}[Estado de los datos]
-  La comprobación directa del resultado en DMEM (con decodificación ECC) y la ejecución en paralelo (\texttt{-j 4}) ya están implementadas y verificadas en código. Las cifras de este informe corresponden a la campaña actual con comprobación por UART y se actualizarán al finalizar la nueva ejecución en el servidor Vivado.
-\end{carbonwarn}
-
 \subsection*{Resumen ejecutivo}
 Este documento sintetiza la campaña de inyección externa de fallos \texttt{1-SEU} sobre el SoC endurecido \textbf{HPicoRV32} ejecutando \textbf{CoreMark}~\cite{coremark} en Vivado XSim v2025.2 ($4 \times \cmRuns$ ejecuciones, \texttt{seed=\cmSeed}):
 \begin{itemize}
@@ -93,7 +89,7 @@ Inyectar uniformemente sobre toda la BRAM física distorsiona los resultados: en
 \end{figure}
 
 \subsection{\textit{Snapshots} en 4 estados, validación y Ley de Amdahl}
-Dado que CoreMark requiere $\sim$5.18\,M de ciclos ($\sim$112--133\,s por ejecución en XSim), se implementó en \texttt{tb\_fi\_soc.v} un sistema de \textit{checkpoints} que evita re-simular desde el ciclo 0 el tramo previo a la inyección (Figura~\ref{fig:ckpt_flow}). Tras medir la ventana de inyección en el \textit{Golden Run}, el simulador genera en una sola pasada $K-1$ puntos de corte equidistantes guardando por cada \textit{slot} cuatro ficheros (\texttt{imem.hex}, \texttt{dmem.hex}, \texttt{regs.hex} y \texttt{ff.snap} en binario de 4 estados); este coste fijo inicial se amortiza en apenas 2 ejecuciones. Después, en cada inyección se restaura el corte más cercano $\le \texttt{inj\_cycle}$ y solo se simulan los ciclos restantes.
+Dado que CoreMark requiere $\sim$5.18\,M de ciclos ($\sim$115--140\,s por ejecución en XSim), se implementó en \texttt{tb\_fi\_soc.v} un sistema de \textit{checkpoints} que evita re-simular desde el ciclo 0 el tramo previo a la inyección (Figura~\ref{fig:ckpt_flow}). Tras medir la ventana de inyección en el \textit{Golden Run}, el simulador genera en una sola pasada $K-1$ puntos de corte equidistantes guardando por cada \textit{slot} cuatro ficheros (\texttt{imem.hex}, \texttt{dmem.hex}, \texttt{regs.hex} y \texttt{ff.snap} en binario de 4 estados); este coste fijo inicial se amortiza en apenas 2 ejecuciones. Después, en cada inyección se restaura el corte más cercano $\le \texttt{inj\_cycle}$ y solo se simulan los ciclos restantes.
 
 \begin{figure}[htbp]
   \centering
@@ -158,7 +154,7 @@ Sobre la campaña completa $4 \times \cmRuns$ (\texttt{K=\cmCkptK}), los \textit
 \section{Matriz de ablación en CoreMark}
 % =============================================================================
 
-Frente a \texttt{vec\_sum} (\texttt{active}), CoreMark eleva en $15.2\times$ el código activo en IMEM (de 167 a 2\,535 palabras), multiplica la pila de 16\,B a 528\,B y ejercita \cmRegsActive{} registros de \texttt{cpuregs} (frente al 29.0\,\% en \texttt{vec\_sum}). Esta mayor presión hace subir los eventos dañinos en \texttt{(0,0)} del 26\,\% al \textbf{\cmHarmZZ}, permitiendo observar con claridad el aporte de cada técnica (Tabla~\ref{tab:ablation} y Figura~\ref{fig:ablation}).
+Frente a \texttt{vec\_sum} (\texttt{active}), CoreMark eleva en $15.3\times$ el código activo en IMEM (de 167 a 2\,557 palabras), multiplica la pila de 16\,B a 528\,B y ejercita \cmRegsActive{} registros de \texttt{cpuregs} (frente al 29.0\,\% en \texttt{vec\_sum}). Esta mayor presión hace subir los eventos dañinos en \texttt{(0,0)} del 26\,\% al \textbf{\cmHarmZZ}, permitiendo observar con claridad el aporte de cada técnica (Tabla~\ref{tab:ablation} y Figura~\ref{fig:ablation}).
 
 \begin{table}[htbp]
   \centering
@@ -188,13 +184,13 @@ Frente a \texttt{vec\_sum} (\texttt{active}), CoreMark eleva en $15.2\times$ el 
 
 \subsection{Lectura física y análisis de fallos residuales}
 \begin{itemize}
-  \item \textbf{Dominio de la memoria (\texttt{(1,0)} frente a \texttt{(0,0)}):} sin ECC, IMEM y DMEM concentran 29 de los 34 fallos dañinos de \texttt{(0,0)} y se comportan de forma idéntica en \texttt{(1,0)}. La ligera diferencia de $+2$\,pp (\cmHarmZZ{} vs.\ \cmHarmOZ) se debe únicamente a que, al triplicar los registros TMR, cambia la lista de bits sorteados en \texttt{CPU\_SOC} (1\,867 $\to$ 2\,089 bits).
-  \item \textbf{Efecto combinado TMR + ECC (\texttt{(0,1)} $\to$ \texttt{(1,1)}):} ECC elimina el 100\,\% de los fallos en memoria y banco de registros, dejando solo un \cmHarmZO{} residual en lógica sin codificar. En concreto, \texttt{run=9} impactó sobre \texttt{reg\_pc\_r0} provocando \texttt{Timed\_Out} en \texttt{(0,1)}, fallo neutralizado en \textbf{0 ciclos} por \texttt{tmr\_pc} en \texttt{(1,1)}.
-  \item \textbf{Efecto de comprobar DMEM en \texttt{uart.cfg\_divider}:} el segundo fallo residual de \texttt{(0,1)} (\texttt{run=73}) corrompió el divisor de baudios de la UART (\texttt{uart\_match=0}) sin alterar los resultados de CoreMark en memoria. Con la nueva comprobación directa en DMEM (\texttt{mem\_res\_match}), este evento se clasifica correctamente como \texttt{Latent} (y motiva valorar la protección de registros persistentes de periféricos en fases futuras).
+  \item \textbf{Dominio de la memoria (\texttt{(1,0)} frente a \texttt{(0,0)}):} sin ECC, IMEM y DMEM concentran 23 de los 30 fallos dañinos de \texttt{(0,0)} (15 en IMEM y 8 en DMEM) y se comportan de forma idéntica en \texttt{(1,0)}. La ligera mejora de $-1$\,pp (\cmHarmZZ{} a \cmHarmOZ) procede de los impactos sobre \texttt{CPU\_SOC} (6/24 frente a 7/24).
+  \item \textbf{Efecto combinado TMR + ECC (\texttt{(0,1)} $\to$ \texttt{(1,1)}):} ECC neutraliza el 100\,\% de los fallos en memoria y banco de registros, alcanzando un \cmHarmZO{} de fallos dañinos en \texttt{(0,1)} y \cmHarmOO{} en \texttt{(1,1)} para $N=\cmRuns$. Aunque ningún impacto sobre \texttt{CPU\_SOC} llegó a colgar CoreMark en \texttt{(0,1)} en este muestreo, en \texttt{(1,1)} el votador \texttt{tmr\_pc} corrigió activamente \cmDetTmrN{} fallos sobre el PC en \textbf{0 ciclos} (p.\,ej., \texttt{run=9} en \texttt{reg\_pc\_r1}).
+  \item \textbf{Efecto verificado de comprobar DMEM en \texttt{uart.cfg\_divider}:} en \texttt{(0,1)}, la ejecución \texttt{run=73} corrompió el divisor de baudios de la UART (\texttt{uart\_match=0}) sin alterar los resultados de CoreMark en memoria (\texttt{mem\_res\_match=1}). Gracias a la comprobación directa en DMEM, este evento se clasificó correctamente como \texttt{Latent} en lugar de un falso \texttt{Wrong\_Result}.
 \end{itemize}
 
 \begin{carboninfo}[Reparaciones físicas en \texttt{(1,1)}]
-  El 100\,\% de las \textbf{\cmDetTotalOO{} detecciones hardware} terminaron saneadas sin daño funcional: \cmScrubBramOO{} mediante \textit{scrubbing} en BRAM (21 IMEM + 20 DMEM), \cmDetRegN{} por corrección automática en lectura en \texttt{cpuregs} y \cmDetTmrN{} por \textit{self-healing} en \texttt{reg\_pc}, con un impacto medio de solo $+0.40$ ciclos totales sobre CoreMark.
+  El 100\,\% de las \textbf{\cmDetTotalOO{} detecciones hardware} terminaron saneadas sin daño funcional: \cmScrubBramOO{} mediante \textit{scrubbing} en BRAM (23 IMEM + 21 DMEM), \cmDetRegN{} por corrección automática en lectura en \texttt{cpuregs} y \cmDetTmrN{} por \textit{self-healing} en \texttt{reg\_pc}, con un impacto medio de solo $+0.44$ ciclos totales sobre CoreMark.
 \end{carboninfo}
 
 % =============================================================================
@@ -208,7 +204,7 @@ Las \cmDetTotalOO{} detecciones registradas en \texttt{(1,1)} evidencian dos reg
   \item \textbf{Saneamiento reactivo por demanda (ECC):} el error permanece almacenado hasta la siguiente lectura de la palabra afectada. A 100\,MHz, \texttt{reg\_sbe} ($n=\cmDetRegN$) presenta una mediana de \cmDetRegMed\,cyc (media \cmDetRegMean\,cyc), mientras que en memoria la mediana asciende a \cmDetDmemMed\,cyc en \texttt{dmem\_sbe} ($n=\cmDetDmemN$; media \cmDetDmemMean\,cyc) y a \cmDetImemMed\,cyc en \texttt{imem\_sbe} ($n=\cmDetImemN$; media \cmDetImemMean\,cyc).
 \end{itemize}
 
-Esta misma naturaleza reactiva explica el \textbf{\cmLatOO\,\% de fallos \texttt{Latent}} en \texttt{(1,1)} (\cmLatImemOO{} en IMEM, \cmLatDmemOO{} en DMEM y \cmLatCpuOO{} en \texttt{CPU\_SOC}): en IMEM responden a una causa \textbf{espacial} (código frío en direcciones bajas \texttt{[0..767]}, residencia media de 21.64\,ms), mientras que en DMEM obedecen a una causa \textbf{temporal} (inyecciones tardías en la segunda mitad de CoreMark que no vuelven a leerse, residencia media de 13.92\,ms).
+Esta misma naturaleza reactiva explica el \textbf{\cmLatOO\,\% de fallos \texttt{Latent}} en \texttt{(1,1)} (\cmLatImemOO{} en IMEM, \cmLatDmemOO{} en DMEM y \cmLatCpuOO{} en \texttt{CPU\_SOC}): en IMEM responden a una causa \textbf{espacial} (código frío no re-ejecutado, residencia media de 23.40\,ms), mientras que en DMEM obedecen a una causa \textbf{temporal} (inyecciones tardías en la segunda mitad de CoreMark que no vuelven a leerse, residencia media de 13.91\,ms).
 
 \begin{figure}[!htb]
   \centering
