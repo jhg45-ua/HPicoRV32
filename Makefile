@@ -14,6 +14,7 @@ APP         ?= counter
 # Si vale 1, define -DSIM_FAST en sw/Makefile para acortar HEARTBEAT_DELAY y acelerar UART en simulación
 SIM_FAST    ?= 0
 DEBUG_SW    ?= 0
+DEBUG       ?= 0
 # Si vale 1, genera firmware.hex de 39 bits (Hsiao ECC); si vale 0, de 32 bits sin ECC
 ECC         ?= 1
 # Tamaño por defecto de memorias Harvard (en palabras de 32 bits): 8192 = 32 KB IMEM, 2048 = 8 KB DMEM
@@ -120,7 +121,7 @@ synth: sw $(CHIPDB_BIN)
 else
 synth: sw
 	@mkdir -p $(VIVADO_DIR)
-	vivado -mode batch \
+	HPICORV32_DEBUG=$(DEBUG) vivado -mode batch \
 		-source $(TCL_DIR)/build.tcl \
 		-log $(VIVADO_DIR)/build.log \
 		-journal $(VIVADO_DIR)/build.jou
@@ -128,7 +129,7 @@ endif
 
 vivado-gui: sw
 	@mkdir -p $(VIVADO_DIR)
-	vivado -mode batch \
+	HPICORV32_DEBUG=$(DEBUG) vivado -mode batch \
 		-source $(TCL_DIR)/create_project.tcl \
 		-log $(VIVADO_DIR)/create.log \
 		-journal $(VIVADO_DIR)/create.jou
