@@ -17,6 +17,10 @@ module tb_dm;
   localparam [6:0] ADDR_COMMAND = 7'h17;
   localparam [6:0] ADDR_HALTSUM0 = 7'h40;
 
+  localparam [6:0] ADDR_SBCS = 7'h38;
+  localparam [6:0] ADDR_SBADDRESS0 = 7'h39;
+  localparam [6:0] ADDR_SBDATA0 = 7'h3C;
+
   reg clk = 1'b0;
   always #5 clk = ~clk;
 
@@ -53,6 +57,13 @@ module tb_dm;
 
   wire bp0_en, bp1_en;
   wire [31:0] bp0_addr, bp1_addr;
+  wire        sbus_valid;
+  wire [31:0] sbus_addr;
+  wire [31:0] sbus_wdata;
+  wire [ 3:0] sbus_wstrb;
+  reg         sbus_ready = 1'b0;
+  reg  [31:0] sbus_rdata = 32'h0;
+  reg         sbus_err = 1'b0;
 
   hpicorv32_dm uut (
       .clk                     (clk),
@@ -85,7 +96,15 @@ module tb_dm;
       .bp0_en_o                (bp0_en),
       .bp0_addr_o              (bp0_addr),
       .bp1_en_o                (bp1_en),
-      .bp1_addr_o              (bp1_addr)
+      .bp1_addr_o              (bp1_addr),
+
+      .sbus_valid_o(sbus_valid),
+      .sbus_addr_o (sbus_addr),
+      .sbus_wdata_o(sbus_wdata),
+      .sbus_wstrb_o(sbus_wstrb),
+      .sbus_ready_i(sbus_ready),
+      .sbus_rdata_i(sbus_rdata),
+      .sbus_err_i  (sbus_err)
   );
 
   // ---------------------------------------------------------------------------
@@ -147,6 +166,48 @@ module tb_dm;
             hart_halted <= 1'b0;
             if (hart_step) step_cnt <= 2'd3;
           end
+        end
+      end
+    end
+  end
+
+  // ---------------------------------------------------------------------------
+  // Memoria simulada SBA (0x8000..0x803F) con latencia variable (2 o 4 ciclos)
+  // ---------------------------------------------------------------------------
+  reg [31:0] stub_mem [0:15];
+  reg [ 2:0] mem_wait = 3'd0;
+  wire [3:0] mem_idx  = sbus_addr[5:2];
+  integer    m;
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      sbus_ready <= 1'b0;
+      sbus_rdata <= 32'h0;
+      sbus_err   <= 1'b0;
+      mem_wait   <= 3'd0;
+      for (m = 0; m < 16; m = m + 1) stub_mem[m] <= 32'h0;
+    end else begin
+      sbus_ready <= 1'b0;
+      sbus_err   <= 1'b0;
+      if (sbus_valid && !sbus_ready) begin
+        if (mem_wait == 3'd0) begin
+          // Palabra 3 (0x800C) tarda 4 ciclos (como bram_ecc con ST_SCRUB); resto 2 ciclos
+          mem_wait <= (sbus_addr == 32'h0000_800C) ? 3'd3 : 3'd1;
+        end else if (mem_wait == 3'd1) begin
+          mem_wait   <= 3'd0;
+          sbus_ready <= 1'b1;
+          if (sbus_addr[31:28] == 4'hF) begin
+            sbus_err <= 1'b1;
+          end else if (|sbus_wstrb) begin
+            if (sbus_wstrb[0]) stub_mem[mem_idx][7:0] <= sbus_wdata[7:0];
+            if (sbus_wstrb[1]) stub_mem[mem_idx][15:8] <= sbus_wdata[15:8];
+            if (sbus_wstrb[2]) stub_mem[mem_idx][23:16] <= sbus_wdata[23:16];
+            if (sbus_wstrb[3]) stub_mem[mem_idx][31:24] <= sbus_wdata[31:24];
+          end else begin
+            sbus_rdata <= stub_mem[mem_idx];
+          end
+        end else begin
+          mem_wait <= mem_wait - 3'd1;
         end
       end
     end
@@ -332,9 +393,99 @@ module tb_dm;
     apb_read(ADDR_DMSTATUS, rval);
     check_eq("T9c ackhavereset limpia", rval, 32'h0003_03A2);
 
+    // Test 10: Valor de reset de sbcs (v1, sbaccess=2, sbasize=32, 8/16/32b)
+    apb_read(ADDR_SBCS, rval);
+    check_eq("T10 sbcs reset", rval, 32'h2004_0407);
+
+    // Test 11: Escritura 32b con sbautoincrement=1 + lectura ráfaga (sbreadonaddr + sbreadondata)
+    apb_write(ADDR_SBCS, 32'h0005_0000);  // sbaccess=2 (32b), sbautoincrement=1
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8000);
+    apb_write(ADDR_SBDATA0, 32'h1122_3344);
+    repeat (4) @(posedge clk);
+    apb_read(ADDR_SBADDRESS0, rval);
+    check_eq("T11a sbaddr autoinc +4", rval, 32'h0000_8004);
+    apb_write(ADDR_SBDATA0, 32'h5566_7788);
+    repeat (4) @(posedge clk);
+
+    // Activar sbreadonaddr=1 (bit 20) + sbaccess=2 + sbautoincrement=1 + sbreadondata=1 (bit 15)
+    apb_write(ADDR_SBCS, 32'h0015_8000);
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8000);  // dispara lectura de 0x8000
+    repeat (4) @(posedge clk);
+    apb_read(ADDR_SBDATA0, rval);  // devuelve 0x8000 y dispara lectura de 0x8004
+    check_eq("T11b sbread 0x8000", rval, 32'h1122_3344);
+    repeat (4) @(posedge clk);
+    apb_write(ADDR_SBCS, 32'h0004_0000);  // desactivar sbreadondata antes de la última lectura
+    apb_read(ADDR_SBDATA0, rval);
+    check_eq("T11c sbread 0x8004", rval, 32'h5566_7788);
+
+    // Test 12: Latencia variable de 4 ciclos (0x800C, simula ST_SCRUB de bram_ecc)
+    apb_write(ADDR_SBCS, 32'h0004_0000);
+    apb_write(ADDR_SBADDRESS0, 32'h0000_800C);
+    apb_write(ADDR_SBDATA0, 32'hCAFE_1234);
+    apb_read(ADDR_SBCS, rval);
+    check_eq("T12a sbbusy=1 en espera", {31'd0, rval[21]}, 32'd1);
+    repeat (6) @(posedge clk);
+    apb_write(ADDR_SBCS, 32'h0014_0000);  // sbreadonaddr=1, 32b
+    apb_write(ADDR_SBADDRESS0, 32'h0000_800C);
+    repeat (6) @(posedge clk);
+    apb_read(ADDR_SBDATA0, rval);
+    check_eq("T12b sbread 4-cyc 0x800C", rval, 32'hCAFE_1234);
+
+    // Test 13: Sub-palabras 16b (0x8002) y 8b (0x8001) sobre 0x8000 (era 0x1122_3344)
+    apb_write(ADDR_SBCS, 32'h0002_0000);  // sbaccess=1 (16b)
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8002);
+    apb_write(ADDR_SBDATA0, 32'h0000_AABB);
+    repeat (4) @(posedge clk);
+    apb_write(ADDR_SBCS, 32'h0000_0000);  // sbaccess=0 (8b)
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8001);
+    apb_write(ADDR_SBDATA0, 32'h0000_00CC);
+    repeat (4) @(posedge clk);
+    // Leer 8b en 0x8001, 16b en 0x8002 y 32b completo en 0x8000 -> 0xAABB_CC44
+    apb_write(ADDR_SBCS, 32'h0010_0000);  // sbreadonaddr=1, 8b
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8001);
+    repeat (4) @(posedge clk);
+    apb_read(ADDR_SBDATA0, rval);
+    check_eq("T13a sbread8 0x8001", rval, 32'h0000_00CC);
+    apb_write(ADDR_SBCS, 32'h0012_0000);  // sbreadonaddr=1, 16b
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8002);
+    repeat (4) @(posedge clk);
+    apb_read(ADDR_SBDATA0, rval);
+    check_eq("T13b sbread16 0x8002", rval, 32'h0000_AABB);
+    apb_write(ADDR_SBCS, 32'h0014_0000);  // sbreadonaddr=1, 32b
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8000);
+    repeat (4) @(posedge clk);
+    apb_read(ADDR_SBDATA0, rval);
+    check_eq("T13c sbread32 merge", rval, 32'hAABB_CC44);
+
+    // Test 14: Errores sberror (ALIGN=3, BADSIZE=4, BUS=2) y limpieza W1C
+    apb_write(ADDR_SBCS, 32'h0014_0000);  // sbreadonaddr=1, 32b
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8002);  // desalineada -> sberror=3
+    apb_read(ADDR_SBCS, rval);
+    check_eq("T14a sberror ALIGN (3)", {29'd0, rval[14:12]}, 32'd3);
+    apb_write(ADDR_SBCS, 32'h0016_7000);  // W1C + sbaccess=3 (64b no soportado)
+    apb_write(ADDR_SBADDRESS0, 32'h0000_8000);
+    apb_read(ADDR_SBCS, rval);
+    check_eq("T14b sberror BADSIZE (4)", {29'd0, rval[14:12]}, 32'd4);
+    apb_write(ADDR_SBCS, 32'h0014_7000);  // W1C + 32b
+    apb_write(ADDR_SBADDRESS0, 32'hF000_0000);  // error de bus -> sberror=2
+    repeat (4) @(posedge clk);
+    apb_read(ADDR_SBCS, rval);
+    check_eq("T14c sberror BUS (2)", {29'd0, rval[14:12]}, 32'd2);
+    apb_write(ADDR_SBCS, 32'h0014_7000);  // W1C limpia sberror
+
+    // Test 15: sbbusyerror (leer sbdata0 mientras sbbusy=1) y limpieza W1C
+    apb_write(ADDR_SBADDRESS0, 32'h0000_800C);  // dispara lectura lenta (4 ciclos)
+    apb_read(ADDR_SBDATA0, rval);  // acceso prematuro -> sbbusyerror=1
+    repeat (6) @(posedge clk);
+    apb_read(ADDR_SBCS, rval);
+    check_eq("T15a sbbusyerror=1", {31'd0, rval[22]}, 32'd1);
+    apb_write(ADDR_SBCS, 32'h0044_0000);  // W1C bit 22 limpia sbbusyerror
+    apb_read(ADDR_SBCS, rval);
+    check_eq("T15b sbbusyerror limpio", {31'd0, rval[22]}, 32'd0);
+
     $display("=====================================================================");
-    if (errors == 0) $display("RESULTADO tb_dm (Paso 2A): PASS (0 errores)");
-    else $display("RESULTADO tb_dm (Paso 2A): FAIL (%0d errores)", errors);
+    if (errors == 0) $display("RESULTADO tb_dm (Paso 2B): PASS (0 errores)");
+    else $display("RESULTADO tb_dm (Paso 2B): FAIL (%0d errores)", errors);
     $display("=====================================================================");
     $finish;
   end

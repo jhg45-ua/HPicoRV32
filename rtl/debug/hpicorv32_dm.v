@@ -15,7 +15,9 @@ module hpicorv32_dm (
     input  wire        dmi_psel,
     input  wire        dmi_penable,
     input  wire        dmi_pwrite,
+    /* verilator lint_off UNUSEDSIGNAL */
     input  wire [ 8:0] dmi_paddr,
+    /* verilator lint_on UNUSEDSIGNAL */
     input  wire [31:0] dmi_pwdata,
     output reg  [31:0] dmi_prdata,
     output wire        dmi_pready,
@@ -50,7 +52,16 @@ module hpicorv32_dm (
     output wire        bp0_en_o,
     output wire [31:0] bp0_addr_o,
     output wire        bp1_en_o,
-    output wire [31:0] bp1_addr_o
+    output wire [31:0] bp1_addr_o,
+
+    // System Bus Access (SBA): interfaz nativa valid/ready compatible con soc.v/bram_ecc
+    output wire        sbus_valid_o,
+    output wire [31:0] sbus_addr_o,
+    output wire [31:0] sbus_wdata_o,
+    output wire [ 3:0] sbus_wstrb_o,
+    input  wire        sbus_ready_i,
+    input  wire [31:0] sbus_rdata_i,
+    input  wire        sbus_err_i
 );
 
   // ---------------------------------------------------------------------------
@@ -65,11 +76,21 @@ module hpicorv32_dm (
   localparam [6:0] ADDR_ABSTRACTAUTO = 7'h18;
   localparam [6:0] ADDR_HALTSUM0 = 7'h40;
 
+  localparam [6:0] ADDR_SBCS = 7'h38;
+  localparam [6:0] ADDR_SBADDRESS0 = 7'h39;
+  localparam [6:0] ADDR_SBDATA0 = 7'h3C;
+
   // Códigos de error de abstractcs.cmderr (Spec 0.13.2 Tabla 3.3)
   localparam [2:0] CMDERR_NONE = 3'd0;
   localparam [2:0] CMDERR_BUSY = 3'd1;
   localparam [2:0] CMDERR_NOTSUP = 3'd2;
   localparam [2:0] CMDERR_HALTRESUME = 3'd4;
+
+  // Códigos de error de sbcs.sberror (Spec 0.13.2 Tabla 3.6)
+  localparam [2:0] SBERR_NONE = 3'd0;
+  localparam [2:0] SBERR_BUS = 3'd2;
+  localparam [2:0] SBERR_ALIGN = 3'd3;
+  localparam [2:0] SBERR_BADSIZE = 3'd4;
 
   // Registros accesibles por comando abstracto Access Register (cmdtype = 0)
   localparam [15:0] REGNO_MISA = 16'h0301;
@@ -88,6 +109,7 @@ module hpicorv32_dm (
   // ---------------------------------------------------------------------------
   wire [6:0] dmi_regaddr = dmi_paddr[8:2];
   wire       dmi_write = dmi_psel && dmi_penable && dmi_pwrite;
+  wire       dmi_read = dmi_psel && dmi_penable && !dmi_pwrite;
 
   assign dmi_pready  = 1'b1;
   assign dmi_pslverr = 1'b0;
@@ -95,37 +117,103 @@ module hpicorv32_dm (
   // ---------------------------------------------------------------------------
   // Registros internos del Debug Module
   // ---------------------------------------------------------------------------
-  reg         dmactive_r;
-  reg         haltreq_r;
-  reg         resume_pending_r;
-  reg         resumeack_r;
-  reg         ndmreset_r;
-  reg         resethaltreq_r;
-  reg         havereset_r;
+  reg dmactive_r;
+  reg haltreq_r;
+  reg resume_pending_r;
+  reg resumeack_r;
+  reg ndmreset_r;
+  reg resethaltreq_r;
+  reg havereset_r;
 
   // Estado de comandos abstractos y data0
-  reg         acmd_state_r;
-  reg         acmd_write_r;
-  reg  [ 4:0] acmd_reg_r;
-  reg  [ 2:0] cmderr_r;
-  reg  [31:0] data0_r;
+  reg acmd_state_r;
+  reg acmd_write_r;
+  reg [4:0] acmd_reg_r;
+  reg [2:0] cmderr_r;
+  reg [31:0] data0_r;
 
   // Campos editables de dcsr (0x7B0)
-  reg         dcsr_ebreakm_r;
-  reg         dcsr_step_r;
+  reg dcsr_ebreakm_r;
+  reg dcsr_step_r;
 
   // 2 triggers hardware (tselect=0,1; tselect>=2 devuelve type=0)
-  reg  [ 1:0] tselect_r;
-  reg         trig_dmode_r                                   [0:1];
-  reg         trig_m_r                                       [0:1];
-  reg         trig_exec_r                                    [0:1];
-  reg  [31:0] trig_addr_r                                    [0:1];
+  reg [1:0] tselect_r;
+  reg trig_dmode_r[0:1];
+  reg trig_m_r[0:1];
+  reg trig_exec_r[0:1];
+  reg [31:0] trig_addr_r[0:1];
+
+  // Registros de System Bus Access (SBA)
+  reg sbbusyerror_r;
+  reg sbreadonaddr_r;
+  reg [2:0] sbaccess_r;
+  reg sbautoincrement_r;
+  reg sbreadondata_r;
+  reg [2:0] sberror_r;
+  reg [31:0] sbaddr_r;
+  reg [31:0] sbdata0_r;
+  reg sbus_valid_r;
+  reg sbus_write_r;
+
+  wire sbbusy = sbus_valid_r;
+  wire sb_no_err = !sbbusyerror_r && (sberror_r == SBERR_NONE);
+  wire [31:0] sb_inc = (sbaccess_r == 3'd0) ? 32'd1 : (sbaccess_r == 3'd1) ? 32'd2 : 32'd4;
+
+  // Validación de tamaño (8/16/32b) y alineación para dirección actual o recién escrita
+  wire [1:0] sb_chk_low  = (dmi_write && (dmi_regaddr == ADDR_SBADDRESS0)) ?
+                           dmi_pwdata[1:0] : sbaddr_r[1:0];
+  wire [2:0] sb_chk_err  = (sbaccess_r > 3'd2) ? SBERR_BADSIZE :
+                           ((sbaccess_r == 3'd2) && (sb_chk_low != 2'b00)) ? SBERR_ALIGN :
+                           ((sbaccess_r == 3'd1) && (sb_chk_low[0] != 1'b0)) ? SBERR_ALIGN :
+                           SBERR_NONE;
+
+  // Generación combinacional de carriles de escritura (wstrb/wdata) y lectura alineada
+  reg [3:0] sb_wstrb_calc;
+  reg [31:0] sb_wdata_calc;
+  reg [31:0] sb_rdata_aligned;
+
+  always @(*) begin
+    if (!sbus_write_r) begin
+      sb_wstrb_calc = 4'b0000;
+    end else begin
+      case (sbaccess_r)
+        3'd0:    sb_wstrb_calc = 4'b0001 << sbaddr_r[1:0];
+        3'd1:    sb_wstrb_calc = sbaddr_r[1] ? 4'b1100 : 4'b0011;
+        default: sb_wstrb_calc = 4'b1111;
+      endcase
+    end
+
+    case (sbaccess_r)
+      3'd0:    sb_wdata_calc = {4{sbdata0_r[7:0]}};
+      3'd1:    sb_wdata_calc = {2{sbdata0_r[15:0]}};
+      default: sb_wdata_calc = sbdata0_r;
+    endcase
+
+    case (sbaccess_r)
+      3'd0: begin
+        case (sbaddr_r[1:0])
+          2'b00: sb_rdata_aligned = {24'd0, sbus_rdata_i[7:0]};
+          2'b01: sb_rdata_aligned = {24'd0, sbus_rdata_i[15:8]};
+          2'b10: sb_rdata_aligned = {24'd0, sbus_rdata_i[23:16]};
+          2'b11: sb_rdata_aligned = {24'd0, sbus_rdata_i[31:24]};
+        endcase
+      end
+      3'd1:
+      sb_rdata_aligned = sbaddr_r[1] ? {16'd0, sbus_rdata_i[31:16]} : {16'd0, sbus_rdata_i[15:0]};
+      default: sb_rdata_aligned = sbus_rdata_i;
+    endcase
+  end
+
+  assign sbus_valid_o = dmactive_r && sbus_valid_r;
+  assign sbus_addr_o  = {sbaddr_r[31:2], 2'b00};
+  assign sbus_wdata_o = sb_wdata_calc;
+  assign sbus_wstrb_o = sb_wstrb_calc;
 
   // Señales de estado derivadas del hart
-  wire        hart_unavail = ndmreset_r || !sys_reset_done_i;
-  wire        hart_halted = !hart_unavail && hart_halted_i;
-  wire        hart_running = !hart_unavail && !hart_halted_i;
-  wire        acmd_busy = (acmd_state_r != ACMD_IDLE);
+  wire hart_unavail = ndmreset_r || !sys_reset_done_i;
+  wire hart_halted = !hart_unavail && hart_halted_i;
+  wire hart_running = !hart_unavail && !hart_halted_i;
+  wire acmd_busy = (acmd_state_r != ACMD_IDLE);
 
   // Salidas de control hacia SoC y CPU
   assign sys_reset_req_o          = ndmreset_r;
@@ -195,31 +283,42 @@ module hpicorv32_dm (
   // ---------------------------------------------------------------------------
   always @(posedge clk) begin
     if (!rst_n) begin
-      dmactive_r       <= 1'b0;
-      haltreq_r        <= 1'b0;
-      resume_pending_r <= 1'b0;
-      resumeack_r      <= 1'b0;
-      ndmreset_r       <= 1'b0;
-      resethaltreq_r   <= 1'b0;
-      havereset_r      <= 1'b0;
-      acmd_state_r     <= ACMD_IDLE;
-      acmd_write_r     <= 1'b0;
-      acmd_reg_r       <= 5'd0;
-      cmderr_r         <= CMDERR_NONE;
-      data0_r          <= 32'h0;
-      dcsr_ebreakm_r   <= 1'b0;
-      dcsr_step_r      <= 1'b0;
-      hart_pc_we_o     <= 1'b0;
-      hart_pc_wdata_o  <= 32'h0;
-      tselect_r        <= 2'd0;
-      trig_dmode_r[0]  <= 1'b0;
-      trig_dmode_r[1]  <= 1'b0;
-      trig_m_r[0]      <= 1'b0;
-      trig_m_r[1]      <= 1'b0;
-      trig_exec_r[0]   <= 1'b0;
-      trig_exec_r[1]   <= 1'b0;
-      trig_addr_r[0]   <= 32'h0;
-      trig_addr_r[1]   <= 32'h0;
+      dmactive_r        <= 1'b0;
+      haltreq_r         <= 1'b0;
+      resume_pending_r  <= 1'b0;
+      resumeack_r       <= 1'b0;
+      ndmreset_r        <= 1'b0;
+      resethaltreq_r    <= 1'b0;
+      havereset_r       <= 1'b0;
+      acmd_state_r      <= ACMD_IDLE;
+      acmd_write_r      <= 1'b0;
+      acmd_reg_r        <= 5'd0;
+      cmderr_r          <= CMDERR_NONE;
+      data0_r           <= 32'h0;
+      dcsr_ebreakm_r    <= 1'b0;
+      dcsr_step_r       <= 1'b0;
+      hart_pc_we_o      <= 1'b0;
+      hart_pc_wdata_o   <= 32'h0;
+      tselect_r         <= 2'd0;
+      trig_dmode_r[0]   <= 1'b0;
+      trig_dmode_r[1]   <= 1'b0;
+      trig_m_r[0]       <= 1'b0;
+      trig_m_r[1]       <= 1'b0;
+      trig_exec_r[0]    <= 1'b0;
+      trig_exec_r[1]    <= 1'b0;
+      trig_addr_r[0]    <= 32'h0;
+      trig_addr_r[1]    <= 32'h0;
+
+      sbbusyerror_r     <= 1'b0;
+      sbreadonaddr_r    <= 1'b0;
+      sbaccess_r        <= 3'd2;  // 32 bits por defecto (Spec 0.13.2)
+      sbautoincrement_r <= 1'b0;
+      sbreadondata_r    <= 1'b0;
+      sberror_r         <= SBERR_NONE;
+      sbaddr_r          <= 32'h0;
+      sbdata0_r         <= 32'h0;
+      sbus_valid_r      <= 1'b0;
+      sbus_write_r      <= 1'b0;
     end else begin
       // Pulsos de 1 ciclo por defecto en 0
       hart_pc_we_o <= 1'b0;
@@ -231,28 +330,39 @@ module hpicorv32_dm (
 
       if (!dmactive_r) begin
         // Mientras dmactive=0, el resto del estado del DM permanece en reset
-        haltreq_r        <= 1'b0;
-        resume_pending_r <= 1'b0;
-        resumeack_r      <= 1'b0;
-        ndmreset_r       <= 1'b0;
-        resethaltreq_r   <= 1'b0;
-        havereset_r      <= 1'b0;
-        acmd_state_r     <= ACMD_IDLE;
-        acmd_write_r     <= 1'b0;
-        acmd_reg_r       <= 5'd0;
-        cmderr_r         <= CMDERR_NONE;
-        data0_r          <= 32'h0;
-        dcsr_ebreakm_r   <= 1'b0;
-        dcsr_step_r      <= 1'b0;
-        tselect_r        <= 2'd0;
-        trig_dmode_r[0]  <= 1'b0;
-        trig_dmode_r[1]  <= 1'b0;
-        trig_m_r[0]      <= 1'b0;
-        trig_m_r[1]      <= 1'b0;
-        trig_exec_r[0]   <= 1'b0;
-        trig_exec_r[1]   <= 1'b0;
-        trig_addr_r[0]   <= 32'h0;
-        trig_addr_r[1]   <= 32'h0;
+        haltreq_r         <= 1'b0;
+        resume_pending_r  <= 1'b0;
+        resumeack_r       <= 1'b0;
+        ndmreset_r        <= 1'b0;
+        resethaltreq_r    <= 1'b0;
+        havereset_r       <= 1'b0;
+        acmd_state_r      <= ACMD_IDLE;
+        acmd_write_r      <= 1'b0;
+        acmd_reg_r        <= 5'd0;
+        cmderr_r          <= CMDERR_NONE;
+        data0_r           <= 32'h0;
+        dcsr_ebreakm_r    <= 1'b0;
+        dcsr_step_r       <= 1'b0;
+        tselect_r         <= 2'd0;
+        trig_dmode_r[0]   <= 1'b0;
+        trig_dmode_r[1]   <= 1'b0;
+        trig_m_r[0]       <= 1'b0;
+        trig_m_r[1]       <= 1'b0;
+        trig_exec_r[0]    <= 1'b0;
+        trig_exec_r[1]    <= 1'b0;
+        trig_addr_r[0]    <= 32'h0;
+        trig_addr_r[1]    <= 32'h0;
+
+        sbbusyerror_r     <= 1'b0;
+        sbreadonaddr_r    <= 1'b0;
+        sbaccess_r        <= 3'd2;  // 32 bits por defecto (Spec 0.13.2)
+        sbautoincrement_r <= 1'b0;
+        sbreadondata_r    <= 1'b0;
+        sberror_r         <= SBERR_NONE;
+        sbaddr_r          <= 32'h0;
+        sbdata0_r         <= 32'h0;
+        sbus_valid_r      <= 1'b0;
+        sbus_write_r      <= 1'b0;
       end else begin
         // 1. Seguimiento de reset del hart (sticky hasta ackhavereset=1)
         if (hart_unavail) begin
@@ -272,6 +382,21 @@ module hpicorv32_dm (
             data0_r <= hart_reg_rdata_i;
           end
           acmd_state_r <= ACMD_IDLE;
+        end
+
+        // 3b. Cierre de transacción SBA al recibir sbus_ready_i del SoC/bram_ecc
+        if (sbus_valid_r && sbus_ready_i) begin
+          sbus_valid_r <= 1'b0;
+          if (sbus_err_i) begin
+            sberror_r <= SBERR_BUS;
+          end else begin
+            if (!sbus_write_r) begin
+              sbdata0_r <= sb_rdata_aligned;
+            end
+            if (sbautoincrement_r) begin
+              sbaddr_r <= sbaddr_r + sb_inc;
+            end
+          end
         end
 
         // 4. Procesamiento de escrituras DMI desde OpenOCD
@@ -411,10 +536,64 @@ module hpicorv32_dm (
               end
             end
 
+            ADDR_SBCS: begin
+              // W1C sobre sbbusyerror (bit 22) y sberror (bits [14:12])
+              if (dmi_pwdata[22]) sbbusyerror_r <= 1'b0;
+              sberror_r <= sberror_r & ~dmi_pwdata[14:12];
+              if (!sbbusy) begin
+                sbreadonaddr_r    <= dmi_pwdata[20];
+                sbaccess_r        <= dmi_pwdata[19:17];
+                sbautoincrement_r <= dmi_pwdata[16];
+                sbreadondata_r    <= dmi_pwdata[15];
+              end
+            end
+
+            ADDR_SBADDRESS0: begin
+              if (sbbusy) begin
+                sbbusyerror_r <= 1'b1;
+              end else begin
+                sbaddr_r <= dmi_pwdata;
+                if (sbreadonaddr_r && sb_no_err) begin
+                  if (sb_chk_err != SBERR_NONE) begin
+                    sberror_r <= sb_chk_err;
+                  end else begin
+                    sbus_valid_r <= 1'b1;
+                    sbus_write_r <= 1'b0;
+                  end
+                end
+              end
+            end
+
+            ADDR_SBDATA0: begin
+              if (sbbusy) begin
+                sbbusyerror_r <= 1'b1;
+              end else if (sb_no_err) begin
+                sbdata0_r <= dmi_pwdata;
+                if (sb_chk_err != SBERR_NONE) begin
+                  sberror_r <= sb_chk_err;
+                end else begin
+                  sbus_valid_r <= 1'b1;
+                  sbus_write_r <= 1'b1;
+                end
+              end
+            end
+
             default: begin
-              // Otros registros DMI no implementados aún (SBA se añadirá en Paso 2B)
             end
           endcase
+        end
+        // 5. Lectura DMI sobre sbdata0: detecta sbbusyerror o dispara siguiente lectura (sbreadondata)
+        if (dmi_read && (dmi_regaddr == ADDR_SBDATA0)) begin
+          if (sbbusy) begin
+            sbbusyerror_r <= 1'b1;
+          end else if (sbreadondata_r && sb_no_err) begin
+            if (sb_chk_err != SBERR_NONE) begin
+              sberror_r <= sb_chk_err;
+            end else begin
+              sbus_valid_r <= 1'b1;
+              sbus_write_r <= 1'b0;
+            end
+          end
         end
       end
     end
@@ -484,6 +663,24 @@ module hpicorv32_dm (
       ADDR_COMMAND:      dmi_prdata = 32'h0000_0000;
       ADDR_ABSTRACTAUTO: dmi_prdata = 32'h0000_0000;
       ADDR_HALTSUM0:     dmi_prdata = {31'd0, hart_halted};
+
+      ADDR_SBCS:
+      dmi_prdata = {
+        3'd1,  // [31:29] sbversion = 1 (Debug Spec 0.13.2)
+        6'd0,  // [28:23] reservado
+        sbbusyerror_r,  // [22]    sbbusyerror
+        sbbusy,  // [21]    sbbusy
+        sbreadonaddr_r,  // [20]    sbreadonaddr
+        sbaccess_r,  // [19:17] sbaccess (0=8b, 1=16b, 2=32b)
+        sbautoincrement_r,  // [16]    sbautoincrement
+        sbreadondata_r,  // [15]    sbreadondata
+        sberror_r,  // [14:12] sberror
+        7'd32,  // [11:5]  sbasize = 32 bits
+        5'b00111  // [4:0]   sbaccess32/16/8 soportados
+      };
+
+      ADDR_SBADDRESS0: dmi_prdata = sbaddr_r;
+      ADDR_SBDATA0:    dmi_prdata = sbdata0_r;
 
       default: dmi_prdata = 32'h0000_0000;
     endcase
