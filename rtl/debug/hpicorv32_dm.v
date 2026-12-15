@@ -193,5 +193,300 @@ module hpicorv32_dm (
   // ---------------------------------------------------------------------------
   // Lógica secuencial principal (100 MHz, reset síncrono activo bajo)
   // ---------------------------------------------------------------------------
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      dmactive_r       <= 1'b0;
+      haltreq_r        <= 1'b0;
+      resume_pending_r <= 1'b0;
+      resumeack_r      <= 1'b0;
+      ndmreset_r       <= 1'b0;
+      resethaltreq_r   <= 1'b0;
+      havereset_r      <= 1'b0;
+      acmd_state_r     <= ACMD_IDLE;
+      acmd_write_r     <= 1'b0;
+      acmd_reg_r       <= 5'd0;
+      cmderr_r         <= CMDERR_NONE;
+      data0_r          <= 32'h0;
+      dcsr_ebreakm_r   <= 1'b0;
+      dcsr_step_r      <= 1'b0;
+      hart_pc_we_o     <= 1'b0;
+      hart_pc_wdata_o  <= 32'h0;
+      tselect_r        <= 2'd0;
+      trig_dmode_r[0]  <= 1'b0;
+      trig_dmode_r[1]  <= 1'b0;
+      trig_m_r[0]      <= 1'b0;
+      trig_m_r[1]      <= 1'b0;
+      trig_exec_r[0]   <= 1'b0;
+      trig_exec_r[1]   <= 1'b0;
+      trig_addr_r[0]   <= 32'h0;
+      trig_addr_r[1]   <= 32'h0;
+    end else begin
+      // Pulsos de 1 ciclo por defecto en 0
+      hart_pc_we_o <= 1'b0;
+
+      // Actualización de dmactive (único bit escribible cuando dmactive_r == 0)
+      if (dmi_write && (dmi_regaddr == ADDR_DMCONTROL)) begin
+        dmactive_r <= dmi_pwdata[0];
+      end
+
+      if (!dmactive_r) begin
+        // Mientras dmactive=0, el resto del estado del DM permanece en reset
+        haltreq_r        <= 1'b0;
+        resume_pending_r <= 1'b0;
+        resumeack_r      <= 1'b0;
+        ndmreset_r       <= 1'b0;
+        resethaltreq_r   <= 1'b0;
+        havereset_r      <= 1'b0;
+        acmd_state_r     <= ACMD_IDLE;
+        acmd_write_r     <= 1'b0;
+        acmd_reg_r       <= 5'd0;
+        cmderr_r         <= CMDERR_NONE;
+        data0_r          <= 32'h0;
+        dcsr_ebreakm_r   <= 1'b0;
+        dcsr_step_r      <= 1'b0;
+        tselect_r        <= 2'd0;
+        trig_dmode_r[0]  <= 1'b0;
+        trig_dmode_r[1]  <= 1'b0;
+        trig_m_r[0]      <= 1'b0;
+        trig_m_r[1]      <= 1'b0;
+        trig_exec_r[0]   <= 1'b0;
+        trig_exec_r[1]   <= 1'b0;
+        trig_addr_r[0]   <= 32'h0;
+        trig_addr_r[1]   <= 32'h0;
+      end else begin
+        // 1. Seguimiento de reset del hart (sticky hasta ackhavereset=1)
+        if (hart_unavail) begin
+          havereset_r      <= 1'b1;
+          resume_pending_r <= 1'b0;
+        end
+
+        // 2. Cierre de petición de resume en cuanto el hart entra en ejecución
+        if (resume_pending_r && hart_running) begin
+          resume_pending_r <= 1'b0;
+          resumeack_r      <= 1'b1;
+        end
+
+        // 3. Cierre de acceso abstracto a GPR (1 ciclo tras lanzar ACMD_REG)
+        if (acmd_state_r == ACMD_REG) begin
+          if (!acmd_write_r) begin
+            data0_r <= hart_reg_rdata_i;
+          end
+          acmd_state_r <= ACMD_IDLE;
+        end
+
+        // 4. Procesamiento de escrituras DMI desde OpenOCD
+        if (dmi_write) begin
+          case (dmi_regaddr)
+            ADDR_DMCONTROL: begin
+              // Si esta misma escritura apaga dmactive, el siguiente ciclo reseteará el DM
+              if (dmi_pwdata[0]) begin
+                haltreq_r  <= dmi_pwdata[31];
+                ndmreset_r <= dmi_pwdata[1];
+
+                if (dmi_pwdata[28] && !hart_unavail) begin
+                  havereset_r <= 1'b0;  // ackhavereset (W1)
+                end
+
+                if (dmi_pwdata[3]) begin
+                  resethaltreq_r <= 1'b1;  // setresethaltreq (W1)
+                end else if (dmi_pwdata[2]) begin
+                  resethaltreq_r <= 1'b0;  // clrresethaltreq (W1)
+                end
+
+                // resumereq (W1): ignorado si haltreq=1 en la misma escritura
+                if (dmi_pwdata[30] && !dmi_pwdata[31]) begin
+                  if (hart_running) begin
+                    resume_pending_r <= 1'b0;
+                    resumeack_r      <= 1'b1;
+                  end else if (hart_halted) begin
+                    resume_pending_r <= 1'b1;
+                    resumeack_r      <= 1'b0;
+                  end
+                end
+              end
+            end
+
+            ADDR_DATA0: begin
+              if (acmd_busy) begin
+                if (cmderr_r == CMDERR_NONE) cmderr_r <= CMDERR_BUSY;
+              end else begin
+                data0_r <= dmi_pwdata;
+              end
+            end
+
+            ADDR_ABSTRACTCS: begin
+              if (acmd_busy) begin
+                if (cmderr_r == CMDERR_NONE) cmderr_r <= CMDERR_BUSY;
+              end else begin
+                // W1C sobre cmderr[2:0] (bits [10:8])
+                cmderr_r <= cmderr_r & ~dmi_pwdata[10:8];
+              end
+            end
+
+            ADDR_COMMAND: begin
+              if (acmd_busy) begin
+                if (cmderr_r == CMDERR_NONE) cmderr_r <= CMDERR_BUSY;
+              end else if (cmderr_r == CMDERR_NONE) begin
+                if (cmd_type != 8'h00 || cmd_postexec || cmd_postinc) begin
+                  cmderr_r <= CMDERR_NOTSUP;
+                end else if (!cmd_transfer) begin
+                  // transfer=0 y postexec=0 es un NOP válido
+                  cmderr_r <= CMDERR_NONE;
+                end else if (cmd_aarsize != 3'd2) begin
+                  // Solo se soportan accesos de 32 bits (RV32I)
+                  cmderr_r <= CMDERR_NOTSUP;
+                end else if (!hart_halted) begin
+                  cmderr_r <= CMDERR_HALTRESUME;
+                end else if (cmd_is_gpr) begin
+                  // Acceso a x0..x31 (0x1000..0x101F)
+                  if (cmd_regno[4:0] == 5'd0) begin
+                    if (!cmd_write) data0_r <= 32'h0000_0000;
+                  end else begin
+                    acmd_state_r <= ACMD_REG;
+                    acmd_write_r <= cmd_write;
+                    acmd_reg_r   <= cmd_regno[4:0];
+                  end
+                end else begin
+                  // Acceso a CSRs mínimos necesarios para OpenOCD/GDB
+                  case (cmd_regno)
+                    REGNO_DCSR: begin
+                      if (cmd_write) begin
+                        dcsr_ebreakm_r <= data0_r[15];
+                        dcsr_step_r    <= data0_r[2];
+                      end else begin
+                        data0_r <= dcsr_val;
+                      end
+                    end
+
+                    REGNO_DPC: begin
+                      if (cmd_write) begin
+                        hart_pc_we_o    <= 1'b1;
+                        hart_pc_wdata_o <= {data0_r[31:2], 2'b00};
+                      end else begin
+                        data0_r <= hart_pc_rdata_i;
+                      end
+                    end
+
+                    REGNO_MISA: begin
+                      if (!cmd_write) begin
+                        data0_r <= 32'h4000_0100;  // MXL=1 (32b), extensión I (RV32I)
+                      end
+                    end
+
+                    REGNO_TSELECT: begin
+                      if (cmd_write) begin
+                        tselect_r <= (data0_r >= 32'd2) ? 2'd2 : data0_r[1:0];
+                      end else begin
+                        data0_r <= {30'd0, tselect_r};
+                      end
+                    end
+
+                    REGNO_TDATA1: begin
+                      if (cmd_write) begin
+                        if (trig_valid) begin
+                          trig_dmode_r[trig_idx] <= data0_r[27];
+                          trig_m_r[trig_idx]     <= data0_r[6];
+                          trig_exec_r[trig_idx]  <= data0_r[2];
+                        end
+                      end else begin
+                        data0_r <= tdata1_val;
+                      end
+                    end
+
+                    REGNO_TDATA2: begin
+                      if (cmd_write) begin
+                        if (trig_valid) begin
+                          trig_addr_r[trig_idx] <= {data0_r[31:2], 2'b00};
+                        end
+                      end else begin
+                        data0_r <= tdata2_val;
+                      end
+                    end
+
+                    default: begin
+                      cmderr_r <= CMDERR_NOTSUP;
+                    end
+                  endcase
+                end
+              end
+            end
+
+            default: begin
+              // Otros registros DMI no implementados aún (SBA se añadirá en Paso 2B)
+            end
+          endcase
+        end
+      end
+    end
+  end
+
+  // ---------------------------------------------------------------------------
+  // Multiplexor combinacional de lectura DMI (dmi_prdata)
+  // ---------------------------------------------------------------------------
+  always @(*) begin
+    case (dmi_regaddr)
+      ADDR_DATA0: dmi_prdata = data0_r;
+
+      ADDR_DMCONTROL:
+      dmi_prdata = {
+        1'b0,  // [31]    haltreq (W-only)
+        1'b0,  // [30]    resumereq (W1)
+        1'b0,  // [29]    hartreset
+        1'b0,  // [28]    ackhavereset (W1)
+        1'b0,  // [27]    reservado
+        1'b0,  // [26]    hasel (1 solo hart)
+        10'h0,  // [25:16] hartsello = 0 (hartsellen = 0)
+        10'h0,  // [15:6]  hartselhi
+        2'b00,  // [5:4]   reservado
+        2'b00,  // [3:2]   set/clrresethaltreq (W1)
+        ndmreset_r,  // [1]     ndmreset
+        dmactive_r  // [0]     dmactive
+      };
+
+      ADDR_DMSTATUS:
+      dmi_prdata = {
+        9'h0,  // [31:23] reservado
+        1'b0,  // [22]    impebreak = 0 (sin progbuf)
+        2'b00,  // [21:20] reservado
+        havereset_r,  // [19]    allhavereset
+        havereset_r,  // [18]    anyhavereset
+        resumeack_r,  // [17]    allresumeack
+        resumeack_r,  // [16]    anyresumeack
+        1'b0,  // [15]    allnonexistent
+        1'b0,  // [14]    anynonexistent
+        hart_unavail,  // [13]    allunavail
+        hart_unavail,  // [12]    anyunavail
+        hart_running,  // [11]    allrunning
+        hart_running,  // [10]    anyrunning
+        hart_halted,  // [9]     allhalted
+        hart_halted,  // [8]     anyhalted
+        1'b1,  // [7]     authenticated
+        1'b0,  // [6]     authbusy
+        1'b1,  // [5]     hasresethaltreq = 1
+        1'b0,  // [4]     confstrptrvalid
+        4'd2  // [3:0]   version = 2 (RISC-V Debug Spec 0.13.2)
+      };
+
+      ADDR_HARTINFO: dmi_prdata = 32'h0000_0000;
+
+      ADDR_ABSTRACTCS:
+      dmi_prdata = {
+        3'd0,  // [31:29] reservado
+        5'd0,  // [28:24] progbufsize = 0 (Abstract-Only)
+        11'd0,  // [23:13] reservado
+        acmd_busy,  // [12]    busy
+        1'b0,  // [11]    reservado
+        cmderr_r,  // [10:8]  cmderr
+        4'd0,  // [7:4]   reservado
+        4'd1  // [3:0]   datacount = 1 (data0)
+      };
+
+      ADDR_COMMAND:      dmi_prdata = 32'h0000_0000;
+      ADDR_ABSTRACTAUTO: dmi_prdata = 32'h0000_0000;
+      ADDR_HALTSUM0:     dmi_prdata = {31'd0, hart_halted};
+
+      default: dmi_prdata = 32'h0000_0000;
+    endcase
+  end
 
 endmodule
