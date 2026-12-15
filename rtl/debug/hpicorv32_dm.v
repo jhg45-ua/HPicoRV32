@@ -94,6 +94,7 @@ module hpicorv32_dm (
 
   // Registros accesibles por comando abstracto Access Register (cmdtype = 0)
   localparam [15:0] REGNO_MISA = 16'h0301;
+  localparam [15:0] REGNO_MSTATUS = 16'h0300;
   localparam [15:0] REGNO_TSELECT = 16'h07A0;
   localparam [15:0] REGNO_TDATA1 = 16'h07A1;
   localparam [15:0] REGNO_TDATA2 = 16'h07A2;
@@ -489,6 +490,18 @@ module hpicorv32_dm (
                         hart_pc_wdata_o <= {data0_r[31:2], 2'b00};
                       end else begin
                         data0_r <= hart_pc_rdata_i;
+                      end
+                    end
+
+                    REGNO_MSTATUS: begin
+                      if (!cmd_write) begin
+                        data0_r <= 32'h0000_1800;  // MPP=11 (M-mode), MBE=0
+                      end
+                    end
+
+                    16'h0F11, 16'h0F12, 16'h0F13, 16'h0F14: begin
+                      if (!cmd_write) begin
+                        data0_r <= 32'h0000_0000;  // mvendorid/marchid/mimpid/mhartid
                       end
                     end
 

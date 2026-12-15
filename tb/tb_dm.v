@@ -368,7 +368,7 @@ module tb_dm;
     check_eq("T7c tselect=2 -> type=0", rval, 32'h0000_0000);
 
     // Test 8: Errores cmderr (CSR no soportado = 2, hart corriendo = 4) y limpieza W1C
-    acmd_read(16'h0300, rval, cerr);  // mstatus no implementado
+    acmd_read(16'h0180, rval, cerr);  // mstatus no implementado
     check_eq("T8a cmderr NOTSUP (2)", {29'd0, cerr}, 32'd2);
     apb_write(ADDR_ABSTRACTCS, 32'h0000_0700);  // W1C limpia cmderr
     acmd_write(16'h07B0, 32'h0000_0000, cerr);  // step=0

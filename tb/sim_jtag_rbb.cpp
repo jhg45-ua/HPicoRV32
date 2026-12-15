@@ -55,9 +55,17 @@ int main(int argc, char **argv) {
     dut->resetn      = 0;
     dut->ser_rx      = 1;
     dut->jtag_tck    = 0;
-    dut->jtag_trst_n = 0;
     dut->jtag_tms    = 1;
     dut->jtag_tdi    = 0;
+    // Flanco real 1 -> 0 en jtag_trst_n + 2 pulsos TCK para inicializar src_pready_r=1
+    dut->jtag_trst_n = 1;
+    dut->eval();
+    dut->jtag_trst_n = 0;
+    dut->eval();
+    for (int i = 0; i < 2; ++i) {
+        dut->jtag_tck = 1; dut->eval();
+        dut->jtag_tck = 0; dut->eval();
+    }
 
     // Power-On Reset completo (63 ciclos POR + margen)
     tick_soc(dut, 10);

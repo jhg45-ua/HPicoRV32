@@ -1976,9 +1976,11 @@ module picorv32 #(
 		case (cpu_state)
 			cpu_state_trap: begin
 				trap <= 1;
-				if (ENABLE_DEBUG && dbg_req_halt_i) begin
-					dbg_halted_r <= 1'b1;
-					dbg_cause_r  <= 3'd3; // haltreq
+				if (ENABLE_DEBUG && (dbg_req_halt_i || dbg_step_armed_r)) begin
+					dbg_halted_r     <= 1'b1;
+					dbg_cause_r      <= dbg_step_armed_r ? 3'd4 : 3'd3;
+					dbg_step_armed_r <= 1'b0;
+					dbg_step_pend_r  <= 1'b0;
 				end
 			end
 
