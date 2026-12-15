@@ -108,7 +108,8 @@ module soc #(
       .CATCH_ILLINSN       (1),
       .REGS_INIT_ZERO      (1),
       .ENABLE_TMR          (ENABLE_TMR),
-      .ENABLE_ECC          (ENABLE_REG_ECC)
+      .ENABLE_ECC          (ENABLE_REG_ECC),
+      .ENABLE_DEBUG        (1'b0)
   ) cpu (
       .clk              (clk),
       .resetn           (sys_resetn),
@@ -147,8 +148,27 @@ module soc #(
       .trap_active_o    (cpu_trap_active),
       .trap_cause_o     (cpu_trap_cause),
       .trap_epc_o       (cpu_trap_epc),
-      .hard_trap_pulse_o(cpu_hard_trap_pulse),
-      .hard_trap_force_o(cpu_hard_trap_force)
+      .hard_trap_pulse_o      (cpu_hard_trap_pulse),
+      .hard_trap_force_o      (cpu_hard_trap_force),
+      .dbg_req_halt_i         (1'b0),
+      .dbg_req_halt_on_reset_i(1'b0),
+      .dbg_req_resume_i       (1'b0),
+      .dbg_step_i             (1'b0),
+      .dbg_ebreak_halt_i      (1'b0),
+      .dbg_halted_o           (),
+      .dbg_halt_cause_o       (),
+      .dbg_reg_en_i           (1'b0),
+      .dbg_reg_we_i           (1'b0),
+      .dbg_reg_addr_i         (5'd0),
+      .dbg_reg_wdata_i        (32'h0),
+      .dbg_reg_rdata_o        (),
+      .dbg_pc_we_i            (1'b0),
+      .dbg_pc_wdata_i         (32'h0),
+      .dbg_pc_rdata_o         (),
+      .dbg_bp0_en_i           (1'b0),
+      .dbg_bp0_addr_i         (32'h0),
+      .dbg_bp1_en_i           (1'b0),
+      .dbg_bp1_addr_i         (32'h0)
   );
 
   wire [IMEM_ADDR_BITS-1:0] imem_word_addr = mem_addr[IMEM_ADDR_BITS+1:2];

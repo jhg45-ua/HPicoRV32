@@ -99,7 +99,8 @@ module picorv32 #(
 	parameter [31:0] PROGADDR_TRAP = 32'h 0000_0010,
 	parameter [31:0] STACKADDR = 32'h ffff_ffff,
 	parameter [ 0:0] ENABLE_TMR = 1,
-	parameter [ 0:0] ENABLE_ECC = 1
+	parameter [ 0:0] ENABLE_ECC = 1,
+	parameter [ 0:0] ENABLE_DEBUG = 0
 ) (
 	input clk, resetn,
 	output reg trap,
@@ -185,7 +186,28 @@ module picorv32 #(
 	output     [ 3:0] trap_cause_o,
 	output     [31:0] trap_epc_o,
 	output reg        hard_trap_pulse_o, // Pulso de 1 ciclo justo al entrar en Hard-Trap
-	output reg        hard_trap_force_o  // 1 = fallo directo o doble fallo; 0 = ebreak final
+	output reg        hard_trap_force_o,  // 1 = fallo directo o doble fallo; 0 = ebreak final
+
+	// Interfaz de depuración RISC-V Debug Spec 0.13.2 (activa solo con ENABLE_DEBUG=1)
+	input             dbg_req_halt_i,
+	input             dbg_req_halt_on_reset_i,
+	input             dbg_req_resume_i,
+	input             dbg_step_i,
+	input             dbg_ebreak_halt_i,
+	output            dbg_halted_o,
+	output     [ 2:0] dbg_halt_cause_o,
+	input             dbg_reg_en_i,
+	input             dbg_reg_we_i,
+	input      [ 4:0] dbg_reg_addr_i,
+	input      [31:0] dbg_reg_wdata_i,
+	output     [31:0] dbg_reg_rdata_o,
+	input             dbg_pc_we_i,
+	input      [31:0] dbg_pc_wdata_i,
+	output     [31:0] dbg_pc_rdata_o,
+	input             dbg_bp0_en_i,
+	input      [31:0] dbg_bp0_addr_i,
+	input             dbg_bp1_en_i,
+	input      [31:0] dbg_bp1_addr_i
 );
 	localparam integer irq_timer = 0;
 	localparam integer irq_ebreak = 1;
@@ -248,6 +270,23 @@ module picorv32 #(
 	reg  [31:0] next_reg_pc;
 	reg  [31:0] next_reg_next_pc;
 	wire        tmr_pc_err;
+
+	// Estado interno de depuración (eliminado por síntesis si ENABLE_DEBUG=0)
+	reg        dbg_halted_r;
+	reg [ 2:0] dbg_cause_r;
+	reg        dbg_reset_halt_r;
+	reg        dbg_step_pend_r;
+	reg        dbg_step_armed_r;
+	reg        dbg_ebreak_pend_r;
+	reg        dbg_skip_bp_r;
+	reg        dbg_bp_hit_v;
+	reg        dbg_halt_want_v;
+	reg [ 2:0] dbg_cause_next_v;
+
+	wire dbg_halted       = ENABLE_DEBUG && dbg_halted_r;
+	assign dbg_halted_o     = dbg_halted;
+	assign dbg_halt_cause_o = ENABLE_DEBUG ? dbg_cause_r : 3'd0;
+	assign dbg_pc_rdata_o   = ENABLE_DEBUG ? reg_pc : 32'h0;
 
 	// Instancia los votadores 2-de-3 en síntesis si ENABLE_TMR=1; en caso contrario pasa r0 directo
 	generate
@@ -503,6 +542,9 @@ module picorv32 #(
 	assign mem_xfer = (mem_valid && mem_ready) || (mem_la_use_prefetched_high_word && mem_do_rinst);
 
 	wire mem_busy = |{mem_do_prefetch, mem_do_rinst, mem_do_rdata, mem_do_wdata};
+	// Bus listo para entrar en halt sin abortar ninguna transacción de bram_ecc
+	wire dbg_bus_idle = (!mem_valid && !mem_busy) || (mem_valid && mem_ready) ||
+	                    (!mem_valid && (mem_state == 2'd3));
 	wire mem_done = resetn && ((mem_xfer && |mem_state && (mem_do_rinst || mem_do_rdata || mem_do_wdata)) || (&mem_state && mem_do_rinst)) &&
 			(!mem_la_firstword || (~&mem_rdata_latched[1:0] && mem_xfer));
 
@@ -699,10 +741,10 @@ module picorv32 #(
 		// Si hay reset, parada definitiva (trap) o un evento nuevo de Hard/Soft-Trap,
 		// devolvemos la máquina de estados del bus a reposo (0) y bajamos mem_valid
 		// para no dejar ninguna transacción colgada antes de saltar a 0x0000_0010.
-		if (!resetn || trap || hard_trap_trig || soft_trap_enter) begin
-			if (!resetn || hard_trap_trig || soft_trap_enter)
+		if (!resetn || trap || hard_trap_trig || soft_trap_enter || dbg_halted) begin
+			if (!resetn || hard_trap_trig || soft_trap_enter || dbg_halted)
 				next_mem_state = 0;
-			if (!resetn || mem_ready || hard_trap_trig || soft_trap_enter)
+			if (!resetn || mem_ready || hard_trap_trig || soft_trap_enter || dbg_halted)
 				mem_valid <= 0;
 			mem_la_secondword <= 0;
 			prefetched_high_word <= 0;
@@ -793,7 +835,7 @@ module picorv32 #(
 	reg instr_addi, instr_slti, instr_sltiu, instr_xori, instr_ori, instr_andi, instr_slli, instr_srli, instr_srai;
 	reg instr_add, instr_sub, instr_sll, instr_slt, instr_sltu, instr_xor, instr_srl, instr_sra, instr_or, instr_and;
 	reg instr_rdcycle, instr_rdcycleh, instr_rdinstr, instr_rdinstrh, instr_ecall_ebreak, instr_fence, instr_rdtmr_pc, instr_rdtmr_ctrl, instr_rdecc_reg_sbu, instr_rdecc_reg_dbu;
-	reg instr_rdtrap_epc, instr_rdtrap_cause, instr_mret;
+	reg instr_rdtrap_epc, instr_rdtrap_cause, instr_mret, instr_ebreak;
 	reg instr_getq, instr_setq, instr_retirq, instr_maskirq, instr_waitirq, instr_timer;
 	wire instr_trap;
 
@@ -1250,6 +1292,8 @@ module picorv32 #(
 
 			instr_ecall_ebreak <= ((mem_rdata_q[6:0] == 7'b1110011 && !mem_rdata_q[31:21] && !mem_rdata_q[19:7]) ||
 					(COMPRESSED_ISA && mem_rdata_q[15:0] == 16'h9002));
+			instr_ebreak <= (mem_rdata_q == 32'h0010_0073) ||
+					(COMPRESSED_ISA && mem_rdata_q[15:0] == 16'h9002);
 			instr_fence <= (mem_rdata_q[6:0] == 7'b0001111 && !mem_rdata_q[14:12]);
 
 			instr_getq    <= mem_rdata_q[6:0] == 7'b0001011 && mem_rdata_q[31:25] == 7'b0000000 && ENABLE_IRQ && ENABLE_IRQ_QREGS;
@@ -1331,6 +1375,7 @@ module picorv32 #(
 			instr_rdtrap_epc <= 0;
 			instr_rdtrap_cause <= 0;
 			instr_mret <= 0;
+			instr_ebreak <= 0;
 			decoded_rd <= 0; // Evita X inicial en latched_rd y en su votador tras reset
 		end
 	end
@@ -1524,7 +1569,9 @@ module picorv32 #(
 		cpuregs_write = 0;
 		cpuregs_wrdata = 'bx;
 
-		if (cpu_state == cpu_state_fetch) begin
+		if (dbg_halted && dbg_reg_en_i && dbg_reg_we_i) begin
+			cpuregs_wrdata = dbg_reg_wdata_i;
+		end else if (cpu_state == cpu_state_fetch) begin
 			(* parallel_case *)
 			case (1'b1)
 				latched_branch: begin
@@ -1554,7 +1601,10 @@ module picorv32 #(
 
 	always @* begin
 		decoded_rs = 'bx;
-		if (ENABLE_REGS_DUALPORT) begin
+		if (dbg_halted && dbg_reg_en_i) begin
+			cpuregs_raddr1 = dbg_reg_addr_i;
+			cpuregs_raddr2 = 0;
+		end else if (ENABLE_REGS_DUALPORT) begin
 			cpuregs_raddr1 = decoded_rs1;
 			cpuregs_raddr2 = decoded_rs2;
 		end else begin
@@ -1638,19 +1688,23 @@ module picorv32 #(
 		cpuregs_rs2 = ENABLE_REGS_DUALPORT ? cpuregs_rs2_dec : cpuregs_rs1_dec;
 	end
 
+	assign dbg_reg_rdata_o = ENABLE_DEBUG ? cpuregs_rs1_dec : 32'h0;
+
 	// Auto-scrubbing oportunista: cuando la CPU no escribe en rd, repara errores de 1 bit al vuelo
 	// Se mantiene un único puerto de escritura síncrono para conservar la inferencia de LUTRAM (RAM32M)
-	wire cpuregs_cpu_wen = resetn && cpuregs_write && (|latched_rd);
-	wire cpuregs_scrub1  = ENABLE_ECC && resetn && !cpuregs_cpu_wen &&
+	wire dbg_reg_wen     = dbg_halted && resetn && dbg_reg_en_i && dbg_reg_we_i && (|dbg_reg_addr_i);
+	wire cpuregs_cpu_wen = resetn && !dbg_halted && cpuregs_write && (|latched_rd);
+	wire cpuregs_scrub1  = ENABLE_ECC && resetn && !dbg_halted && !cpuregs_cpu_wen && !dbg_reg_wen &&
 	                       (cpu_state != cpu_state_trap) && (|cpuregs_raddr1) && regs_sbe1;
-	wire cpuregs_scrub2  = ENABLE_ECC && ENABLE_REGS_DUALPORT && resetn && !cpuregs_cpu_wen &&
+	wire cpuregs_scrub2  = ENABLE_ECC && ENABLE_REGS_DUALPORT && resetn && !dbg_halted && !cpuregs_cpu_wen && !dbg_reg_wen &&
 	                       (cpu_state != cpu_state_trap) && !cpuregs_scrub1 &&
 	                       (|cpuregs_raddr2) && regs_sbe2;
 
-	wire                     cpuregs_wen_final   = cpuregs_cpu_wen | cpuregs_scrub1 | cpuregs_scrub2;
-	wire [regindex_bits-1:0] cpuregs_waddr       = cpuregs_cpu_wen ? latched_rd :
+	wire                     cpuregs_wen_final   = cpuregs_cpu_wen | dbg_reg_wen | cpuregs_scrub1 | cpuregs_scrub2;
+	wire [regindex_bits-1:0] cpuregs_waddr       = dbg_reg_wen     ? dbg_reg_addr_i :
+	                                               cpuregs_cpu_wen ? latched_rd :
 	                                               (cpuregs_scrub1 ? cpuregs_raddr1 : cpuregs_raddr2);
-	wire [REG_WIDTH-1:0]     cpuregs_wdata_final = cpuregs_cpu_wen ? cpuregs_wrdata_enc :
+	wire [REG_WIDTH-1:0]     cpuregs_wdata_final = (cpuregs_cpu_wen || dbg_reg_wen) ? cpuregs_wrdata_enc :
 	                                               (cpuregs_scrub1 ? cpuregs_scrub1_wdata : cpuregs_scrub2_wdata);
 
 	always @(posedge clk) begin
@@ -1733,12 +1787,15 @@ module picorv32 #(
 	//     o si ocurre una segunda excepción mientras ya estamos dentro del handler (trap_active=1),
 	//     lo cual incluye el 'ebreak' final que ejecuta trap_halt() para detener el sistema.
 	// ---------------------------------------------------------------------------
+	// Si dcsr.ebreakm=1, ebreak entra en Debug Mode en lugar de disparar Soft/Hard-Trap
+	wire dbg_ebreak_trap_mask = ENABLE_DEBUG && dbg_ebreak_halt_i && instr_ebreak;
+
 	wire trap_insn_raw = (
 			(!WITH_PCPI && (cpu_state == cpu_state_ld_rs1) && CATCH_ILLINSN && instr_trap) ||
 			(WITH_PCPI && (ENABLE_REGS_DUALPORT ? (cpu_state == cpu_state_ld_rs1) : (cpu_state == cpu_state_ld_rs2)) &&
 			 instr_trap && !pcpi_int_ready && CATCH_ILLINSN && (pcpi_timeout || instr_ecall_ebreak)) ||
 			(!CATCH_ILLINSN && decoder_trigger_q && !decoder_pseudo_trigger_q && instr_ecall_ebreak)
-		) && !(ENABLE_IRQ && !irq_mask[irq_ebreak] && !irq_active);
+		) && !(ENABLE_IRQ && !irq_mask[irq_ebreak] && !irq_active) && !dbg_ebreak_trap_mask;
 
 	// Separamos instr_trap en 2 causas: ecall/ebreak deliberado (2) vs. opcode inválido (1)
 	wire trap_illinsn_ev  = trap_insn_raw && !instr_ecall_ebreak;
@@ -1883,12 +1940,46 @@ module picorv32 #(
 				next_latched_rd = 2;
 				reg_out <= STACKADDR;
 			end
+			dbg_halted_r      <= 1'b0;
+			dbg_cause_r       <= 3'd0;
+			dbg_reset_halt_r  <= ENABLE_DEBUG && dbg_req_halt_on_reset_i;
+			dbg_step_pend_r   <= 1'b0;
+			dbg_step_armed_r  <= 1'b0;
+			dbg_ebreak_pend_r <= 1'b0;
+			dbg_skip_bp_r     <= 1'b0;
 			next_cpu_state = cpu_state_fetch;
+		end else if (dbg_halted) begin
+			// CPU congelada en Debug Mode: mantiene TMR self-healing y atiende dpc/resume
+			mem_do_prefetch   <= 1'b0;
+			mem_do_rinst      <= 1'b0;
+			mem_do_rdata      <= 1'b0;
+			mem_do_wdata      <= 1'b0;
+			decoder_trigger   <= 1'b0;
+			decoder_trigger_q <= 1'b0;
+			if (dbg_pc_we_i) begin
+				next_reg_pc      = dbg_pc_wdata_i;
+				next_reg_next_pc = dbg_pc_wdata_i;
+			end else begin
+				next_reg_pc      = reg_pc;
+				next_reg_next_pc = reg_pc;
+			end
+			if (dbg_req_resume_i) begin
+				dbg_halted_r     <= 1'b0;
+				dbg_step_pend_r  <= dbg_step_i;
+				dbg_step_armed_r <= 1'b0;
+				dbg_skip_bp_r    <= 1'b1;
+				mem_do_rinst     <= 1'b1;
+				next_cpu_state   = cpu_state_fetch;
+			end
 		end else
 		(* parallel_case, full_case *)
 		case (cpu_state)
 			cpu_state_trap: begin
 				trap <= 1;
+				if (ENABLE_DEBUG && dbg_req_halt_i) begin
+					dbg_halted_r <= 1'b1;
+					dbg_cause_r  <= 3'd3; // haltreq
+				end
 			end
 
 			cpu_state_fetch: begin
@@ -1938,6 +2029,35 @@ module picorv32 #(
 				next_latched_rd = decoded_rd;
 				latched_compr <= compressed_instr;
 
+				// Comprobación de parada segura en frontera de instrucción (tras writeback)
+				dbg_bp_hit_v = ENABLE_DEBUG && !dbg_skip_bp_r && (
+						(dbg_bp0_en_i && (current_pc == dbg_bp0_addr_i)) ||
+						(dbg_bp1_en_i && (current_pc == dbg_bp1_addr_i))
+				);
+				dbg_halt_want_v = ENABLE_DEBUG && (
+						dbg_reset_halt_r || dbg_ebreak_pend_r || dbg_bp_hit_v ||
+						dbg_req_halt_i   || dbg_step_armed_r
+				);
+				dbg_cause_next_v = dbg_reset_halt_r  ? 3'd5 :
+				                   dbg_ebreak_pend_r ? 3'd1 :
+				                   dbg_bp_hit_v      ? 3'd2 :
+				                   dbg_req_halt_i    ? 3'd3 : 3'd4;
+
+				if (dbg_halt_want_v) begin
+					mem_do_rinst <= 1'b0;
+					if (dbg_bus_idle) begin
+						dbg_halted_r      <= 1'b1;
+						dbg_cause_r       <= dbg_cause_next_v;
+						dbg_reset_halt_r  <= 1'b0;
+						dbg_step_armed_r  <= 1'b0;
+						dbg_step_pend_r   <= 1'b0;
+						dbg_ebreak_pend_r <= 1'b0;
+						dbg_skip_bp_r     <= 1'b0;
+						mem_do_prefetch   <= 1'b0;
+						decoder_trigger   <= 1'b0;
+						decoder_trigger_q <= 1'b0;
+					end
+				end else
 				if (ENABLE_IRQ && ((decoder_trigger && !irq_active && !irq_delay && |(irq_pending & ~irq_mask)) || irq_state)) begin
 					irq_state <=
 						irq_state == 2'b00 ? 2'b01 :
@@ -1961,6 +2081,13 @@ module picorv32 #(
 					`debug($display("-- %-0t", $time);)
 					irq_delay <= irq_active;
 					next_reg_next_pc = current_pc + (compressed_instr ? 2 : 4);
+					if (ENABLE_DEBUG) begin
+						dbg_skip_bp_r <= 1'b0;
+						if (dbg_step_pend_r) begin
+							dbg_step_armed_r <= 1'b1;
+							dbg_step_pend_r  <= 1'b0;
+						end
+					end
 					if (ENABLE_TRACE)
 						latched_trace <= 1;
 					if (ENABLE_COUNTERS) begin
@@ -1985,7 +2112,12 @@ module picorv32 #(
 
 				(* parallel_case *)
 				case (1'b1)
-					(CATCH_ILLINSN || WITH_PCPI) && instr_trap: begin
+					dbg_ebreak_trap_mask: begin
+						dbg_ebreak_pend_r <= 1'b1;
+						next_reg_next_pc  = reg_pc;
+						next_cpu_state    = cpu_state_fetch;
+					end
+					(CATCH_ILLINSN || WITH_PCPI) && instr_trap && !dbg_ebreak_trap_mask: begin
 						if (WITH_PCPI) begin
 							`debug($display("LD_RS1: %2d 0x%08x", decoded_rs1, cpuregs_rs1);)
 							reg_op1 <= cpuregs_rs1;
@@ -2375,7 +2507,7 @@ module picorv32 #(
 			end else
 				next_cpu_state = cpu_state_trap;
 		end
-		if (!CATCH_ILLINSN && decoder_trigger_q && !decoder_pseudo_trigger_q && instr_ecall_ebreak) begin
+		if (!CATCH_ILLINSN && decoder_trigger_q && !decoder_pseudo_trigger_q && instr_ecall_ebreak && !dbg_ebreak_trap_mask) begin
 			next_cpu_state = cpu_state_trap;
 		end
 
