@@ -7,3 +7,6 @@
 [submodule "external/coremark"]
 	path = external/coremark
 	url = https://github.com/eembc/coremark.git
+[submodule "external/hazard3"]
+	path = external/hazard3
+	url = https://github.com/Wren6991/Hazard3.git
