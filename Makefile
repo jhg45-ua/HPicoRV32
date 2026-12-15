@@ -13,6 +13,7 @@ TB          ?= tb/tb_soc.v
 APP         ?= counter
 # Si vale 1, define -DSIM_FAST en sw/Makefile para acortar HEARTBEAT_DELAY y acelerar UART en simulación
 SIM_FAST    ?= 0
+DEBUG_SW    ?= 0
 # Si vale 1, genera firmware.hex de 39 bits (Hsiao ECC); si vale 0, de 32 bits sin ECC
 ECC         ?= 1
 # Tamaño por defecto de memorias Harvard (en palabras de 32 bits): 8192 = 32 KB IMEM, 2048 = 8 KB DMEM
@@ -57,7 +58,7 @@ help:
 
 sw:
 	@mkdir -p $(BUILD_DIR)
-	$(MAKE) -C sw APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC) IMEM_WORDS=$(IMEM_WORDS) DMEM_WORDS=$(DMEM_WORDS)
+	$(MAKE) -C sw APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC) DEBUG_SW=$(DEBUG_SW) IMEM_WORDS=$(IMEM_WORDS) DMEM_WORDS=$(DMEM_WORDS)
 
 SIM_DEPS := $(if $(filter tb/tb_soc.v,$(TB)),sw,)
 sim: $(SIM_DEPS)

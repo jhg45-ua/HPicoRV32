@@ -11,16 +11,20 @@ DMEM_WORDS ?= 2048
 # Aplicación en sw/apps/$(APP)/ y flag de simulación rápida
 APP       ?= counter
 SIM_FAST  ?= 0
-ECC           ?= 1
+ECC       ?= 1
+DEBUG_SW  ?= 0
 MAKEHEX_FLAGS := $(if $(filter 1,$(ECC)),--ecc,)
 
 CFLAGS    := -Os -mabi=ilp32 -march=rv32i -ffreestanding -nostdlib --std=gnu99
 ifeq ($(SIM_FAST),1)
 CFLAGS    += -DSIM_FAST
 endif
+ifeq ($(DEBUG_SW),1)
+CFLAGS    += -g
+endif
 
 LDS_GEN   := $(BUILD_DIR)/sections.ld
-LDFLAGS   := -Wl,-Bstatic,-T,$(LDS_GEN),--strip-debug
+LDFLAGS   := -Wl,-Bstatic,-T,$(LDS_GEN)$(if $(filter 1,$(DEBUG_SW)),,--strip-debug)
 LIBS      := -lgcc
 
 CRT0        := boot/crt0.S
@@ -46,7 +50,7 @@ $(BUILD_DIR):
 # Registra configuración activa para recompilar automáticamente si cambia algún parámetro
 CFG_FILE := $(BUILD_DIR)/.sw_cfg
 $(CFG_FILE): force_cfg | $(BUILD_DIR)
-	@echo "APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC) IMEM_WORDS=$(IMEM_WORDS) DMEM_WORDS=$(DMEM_WORDS)" > $@.tmp
+	@echo "APP=$(APP) SIM_FAST=$(SIM_FAST) ECC=$(ECC) DEBUG_SW=$(DEBUG_SW) IMEM_WORDS=$(IMEM_WORDS) DMEM_WORDS=$(DMEM_WORDS)" > $@.tmp
 	@cmp -s $@.tmp $@ 2>/dev/null || mv $@.tmp $@
 	@rm -f $@.tmp
 
