@@ -8,7 +8,7 @@ OPENXC7_DIR := $(BUILD_DIR)/openxc7
 TCL_DIR     := fpga/nexys_a7
 XDC_FILE    := $(TCL_DIR)/Nexys-A7-100T-Master.xdc
 
-RTL_SRCS    := $(wildcard rtl/core/*.v rtl/mem/*.v rtl/periph/*.v rtl/top/*.v)
+RTL_SRCS    := $(wildcard rtl/core/*.v rtl/debug/*.v rtl/mem/*.v rtl/periph/*.v rtl/top/*.v)
 TB          ?= tb/tb_soc.v
 APP         ?= counter
 # Si vale 1, define -DSIM_FAST en sw/Makefile para acortar HEARTBEAT_DELAY y acelerar UART en simulación
