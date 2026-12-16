@@ -83,6 +83,7 @@ module soc #(
       (sbus_valid && (!cpu_mem_valid || !last_owner_sba_r))
   );
   wire bus_is_sba = ENABLE_DEBUG && bus_grant_sba;
+  wire bus_resp_sba = ENABLE_DEBUG && bus_owner_sba_r;
 
   always @(posedge clk) begin
     if (!sys_resetn) begin
@@ -107,8 +108,8 @@ module soc #(
   assign mem_addr      = bus_is_sba ? sbus_addr  : cpu_mem_addr;
   assign mem_wdata     = bus_is_sba ? sbus_wdata : cpu_mem_wdata;
   assign mem_wstrb     = bus_is_sba ? sbus_wstrb : cpu_mem_wstrb;
-  assign cpu_mem_ready = mem_ready && !bus_is_sba;
-  assign sbus_ready    = mem_ready &&  bus_is_sba;
+  assign cpu_mem_ready = mem_ready && !bus_resp_sba;
+  assign sbus_ready    = mem_ready &&  bus_resp_sba;
 
   // Función constante Verilog-2001 para derivar el ancho de dirección desde WORDS
   function integer clog2;
@@ -182,6 +183,7 @@ module soc #(
   reg harv_fault_r;  // Registro enclavado (sticky FF) de violación W^X
   reg ecc_fault_r;  // Registro enclavado (sticky FF) de DBE incorregible en IMEM o DMEM
   reg bus_ready_r;  // Pulso ready de 1 ciclo para periféricos MMIO y harv_err
+  reg harv_err_pulse_r;  // Pulso registrado de 1 ciclo de violación W^X hacia la CPU
 
   picorv32 #(
       .ENABLE_COUNTERS     (1),
@@ -229,9 +231,9 @@ module soc #(
       // - harv_err && bus_ready_r : intento de escribir en IMEM o ejecutar desde DMEM -> Soft-Trap (CAUSE=4)
       // - imem_dbe                : error doble en memoria de código -> Hard-Trap directo
       // - dmem_dbe                : error doble en memoria de datos -> Soft-Trap (CAUSE=5)
-      .bus_harv_err_i   (harv_err && bus_ready_r),
-      .bus_imem_dbe_i   (imem_dbe && !bus_is_sba),
-      .bus_dmem_dbe_i   (dmem_dbe && !bus_is_sba),
+      .bus_harv_err_i   (harv_err_pulse_r),
+      .bus_imem_dbe_i   (imem_dbe && !bus_resp_sba),
+      .bus_dmem_dbe_i   (dmem_dbe && !bus_resp_sba),
       .trap_active_o    (cpu_trap_active),
       .trap_cause_o     (cpu_trap_cause),
       .trap_epc_o       (cpu_trap_epc),
@@ -503,6 +505,7 @@ module soc #(
   always @(posedge clk) begin
     if (!sys_resetn) begin
       bus_ready_r        <= 1'b0;
+      harv_err_pulse_r   <= 1'b0;
       sbus_err_r         <= 1'b0;
       harv_fault_r       <= 1'b0;
       ecc_fault_r        <= 1'b0;
@@ -514,14 +517,15 @@ module soc #(
       count_ecc_dmem_sbu <= 32'h0;
       count_ecc_dmem_dbu <= 32'h0;
     end else begin
-      bus_ready_r <= 1'b0;
-      sbus_err_r  <= 1'b0;
+      bus_ready_r      <= 1'b0;
+      harv_err_pulse_r <= 1'b0;
+      sbus_err_r       <= 1'b0;
 
       if (imem_sbe) count_ecc_imem_sbu <= count_ecc_imem_sbu + 32'd1;
       if (imem_dbe) count_ecc_imem_dbu <= count_ecc_imem_dbu + 32'd1;
       if (dmem_sbe) count_ecc_dmem_sbu <= count_ecc_dmem_sbu + 32'd1;
       if (dmem_dbe) count_ecc_dmem_dbu <= count_ecc_dmem_dbu + 32'd1;
-      if ((imem_dbe || dmem_dbe) && !bus_is_sba) ecc_fault_r <= 1'b1;
+      if ((imem_dbe || dmem_dbe) && !bus_resp_sba) ecc_fault_r <= 1'b1;
 
       if (!cpu_trap_active) begin
         trap_uart_logged_r <= 1'b0;
@@ -531,8 +535,9 @@ module soc #(
 
       if (mem_valid && !mem_ready) begin
         if (harv_err) begin
-          harv_fault_r <= 1'b1;
-          bus_ready_r  <= 1'b1;
+          harv_fault_r     <= 1'b1;
+          harv_err_pulse_r <= 1'b1;
+          bus_ready_r      <= 1'b1;
         end else if (leds_sel) begin
           // Permite que trap_handler() escriba el código de diagnóstico (0x700X) antes del halt final (cpu_trap)
           if ((|mem_wstrb) && !cpu_trap) leds <= mem_wdata[14:0];

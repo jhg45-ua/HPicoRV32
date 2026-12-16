@@ -29,6 +29,7 @@ FPGA_DIE    := xc7a100t
 FPGA_FAMILY := artix7
 CHIPDB_DIR  ?= $(HOME)/.cache/openxc7
 CHIPDB_BIN  := $(CHIPDB_DIR)/chipdb-$(FPGA_PART).bin
+NEXTPNR_FLAGS ?=
 
 ifeq ($(SYNTH),openxc7)
 BIT_FILE := $(OPENXC7_DIR)/hpicorv32.bit
@@ -124,6 +125,7 @@ synth: sw $(CHIPDB_BIN)
 		--xdc $(XDC_FILE) \
 		--json $(OPENXC7_DIR)/soc.json \
 		--fasm $(OPENXC7_DIR)/soc.fasm \
+		$(NEXTPNR_FLAGS) \
 		-l $(OPENXC7_DIR)/nextpnr.log
 	fasm2frames --db-root "$$PRJXRAY_DB_DIR/$(FPGA_FAMILY)" \
 		--part $(FPGA_PART) $(OPENXC7_DIR)/soc.fasm $(OPENXC7_DIR)/soc.frames

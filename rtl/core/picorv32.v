@@ -1056,7 +1056,9 @@ module picorv32 #(
 		is_lbu_lhu_lw <= |{instr_lbu, instr_lhu, instr_lw};
 		is_compare <= |{is_beq_bne_blt_bge_bltu_bgeu, instr_slti, instr_slt, instr_sltiu, instr_sltu};
 
-		if (mem_do_rinst && mem_done) begin
+		if (ENABLE_DEBUG && dbg_halted) begin
+			decoded_rs1 <= dbg_reg_addr_i;
+		end else if (mem_do_rinst && mem_done) begin
 			instr_lui     <= mem_rdata_latched[6:0] == 7'b0110111;
 			instr_auipc   <= mem_rdata_latched[6:0] == 7'b0010111;
 			instr_jal     <= mem_rdata_latched[6:0] == 7'b1101111;
@@ -1569,7 +1571,7 @@ module picorv32 #(
 		cpuregs_write = 0;
 		cpuregs_wrdata = 'bx;
 
-		if (dbg_halted && dbg_reg_en_i && dbg_reg_we_i) begin
+		if (dbg_halted) begin
 			cpuregs_wrdata = dbg_reg_wdata_i;
 		end else if (cpu_state == cpu_state_fetch) begin
 			(* parallel_case *)
@@ -1601,10 +1603,7 @@ module picorv32 #(
 
 	always @* begin
 		decoded_rs = 'bx;
-		if (dbg_halted && dbg_reg_en_i) begin
-			cpuregs_raddr1 = dbg_reg_addr_i;
-			cpuregs_raddr2 = 0;
-		end else if (ENABLE_REGS_DUALPORT) begin
+		if (ENABLE_REGS_DUALPORT) begin
 			cpuregs_raddr1 = decoded_rs1;
 			cpuregs_raddr2 = decoded_rs2;
 		end else begin

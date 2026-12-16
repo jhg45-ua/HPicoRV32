@@ -102,8 +102,9 @@ module hpicorv32_dm (
   localparam [15:0] REGNO_DPC = 16'h07B1;
 
   // Estados de la micro-FSM de comandos abstractos
-  localparam [0:0] ACMD_IDLE = 1'b0;
-  localparam [0:0] ACMD_REG = 1'b1;
+  localparam [1:0] ACMD_IDLE     = 2'd0;
+  localparam [1:0] ACMD_REG      = 2'd1;
+  localparam [1:0] ACMD_REG_WAIT = 2'd2;
 
   // ---------------------------------------------------------------------------
   // Decodificación APB-DMI (sin estados de espera: respuesta en 1 ciclo)
@@ -127,7 +128,7 @@ module hpicorv32_dm (
   reg havereset_r;
 
   // Estado de comandos abstractos y data0
-  reg acmd_state_r;
+  reg [1:0] acmd_state_r;
   reg acmd_write_r;
   reg [4:0] acmd_reg_r;
   reg [2:0] cmderr_r;
@@ -224,7 +225,7 @@ module hpicorv32_dm (
   assign hart_step_o              = dcsr_step_r;
   assign hart_ebreak_halt_o       = dcsr_ebreakm_r;
 
-  assign hart_reg_en_o            = (acmd_state_r == ACMD_REG);
+  assign hart_reg_en_o            = (acmd_state_r != ACMD_IDLE);
   assign hart_reg_we_o            = (acmd_state_r == ACMD_REG) && acmd_write_r;
   assign hart_reg_addr_o          = acmd_reg_r;
   assign hart_reg_wdata_o         = data0_r;
@@ -377,11 +378,15 @@ module hpicorv32_dm (
           resumeack_r      <= 1'b1;
         end
 
-        // 3. Cierre de acceso abstracto a GPR (1 ciclo tras lanzar ACMD_REG)
+        // 3. Cierre de acceso abstracto a GPR (1 ciclo en escritura, 2 ciclos en lectura registrada)
         if (acmd_state_r == ACMD_REG) begin
-          if (!acmd_write_r) begin
-            data0_r <= hart_reg_rdata_i;
+          if (acmd_write_r) begin
+            acmd_state_r <= ACMD_IDLE;
+          end else begin
+            acmd_state_r <= ACMD_REG_WAIT;
           end
+        end else if (acmd_state_r == ACMD_REG_WAIT) begin
+          data0_r      <= hart_reg_rdata_i;
           acmd_state_r <= ACMD_IDLE;
         end
 
