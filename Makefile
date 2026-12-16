@@ -97,6 +97,20 @@ $(CHIPDB_BIN):
 	@rm -f $(CHIPDB_DIR)/chipdb-$(FPGA_DIE).bba
 
 ifeq ($(SYNTH),openxc7)
+BSCAN_SRCS := external/hazard3/hdl/debug/dtm/hazard3_xilinx7_jtag_dtm.v \
+              external/hazard3/hdl/debug/dtm/hazard3_jtag_dtm_core.v \
+              external/hazard3/hdl/debug/cdc/hazard3_apb_async_bridge.v \
+              external/hazard3/hdl/debug/cdc/hazard3_sync_1bit.v
+
+ifeq ($(DEBUG),1)
+OPENXC7_YOSYS_READ := read_verilog -lib +/xilinx/cells_sim.v +/xilinx/cells_xtra.v; \
+                      read_verilog -DDEBUG_USE_BSCAN $(abspath $(RTL_SRCS)); \
+                      read_verilog $(abspath $(BSCAN_SRCS)); \
+                      chparam -set ENABLE_DEBUG 1 soc;
+else
+OPENXC7_YOSYS_READ := read_verilog $(abspath $(RTL_SRCS));
+endif
+
 synth: sw $(CHIPDB_BIN)
 	@if [ -z "$$PRJXRAY_DB_DIR" ]; then \
 		echo "Error: carga primero el entorno con 'source /opt/openxc7/export.sh'"; exit 1; \
@@ -105,8 +119,7 @@ synth: sw $(CHIPDB_BIN)
 	cp $(BUILD_DIR)/firmware.hex $(OPENXC7_DIR)/firmware.hex
 # Propaga 'keep' desde los registros TMR (* keep *) hacia sus celdas FF antes de opt_merge
 	cd $(OPENXC7_DIR) && yosys -l yosys.log -Q \
-		-p 'hierarchy -check -top soc; proc; setattr -set keep 1 a:keep %ci1 t:*dff* %i; synth_xilinx -flatten -abc9 -arch xc7 -top soc; write_json soc.json' \
-		$(abspath $(RTL_SRCS))
+		-p '$(OPENXC7_YOSYS_READ) hierarchy -check -top soc; proc; setattr -set keep 1 a:keep %ci1 t:*dff* %i; synth_xilinx -flatten -abc9 -arch xc7 -top soc; write_json soc.json'
 	nextpnr-xilinx --chipdb $(CHIPDB_BIN) \
 		--xdc $(XDC_FILE) \
 		--json $(OPENXC7_DIR)/soc.json \
