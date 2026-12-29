@@ -57,9 +57,8 @@ create_and_configure_core -core_vlnv {Actel:SgCore:PF_CCC:*} -component_name {PF
     "PLL_RESET_ON_LOCK_0:true" \
     "PLL_VCO_MODE_0:MIN_JITTER" \
 }
-generate_component -component_name {PF_CCC_C0}
 
-# 3. Importar RTL sintetizable y wrapper de placa (enlazados, sin copiar a build/)
+# 3. Importar RTL sintetizable y wrapper de placa (un create_links por archivo)
 set rtl_files [concat \
     [glob -nocomplain "$repo_root/rtl/core/*.v"] \
     [glob -nocomplain "$repo_root/rtl/mem/*.v"] \
@@ -67,7 +66,9 @@ set rtl_files [concat \
     [glob -nocomplain "$repo_root/rtl/top/*.v"] \
     [list "$script_dir/polarfire_dk_top.v"] \
 ]
-create_links -hdl_source $rtl_files
+foreach f $rtl_files {
+    create_links -hdl_source $f
+}
 
 # 4. Importar restricciones físicas (.pdc) y de reloj (.sdc)
 create_links -io_pdc "$script_dir/polarfire_dk.pdc"
