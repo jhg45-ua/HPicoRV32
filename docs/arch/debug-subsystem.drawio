@@ -1,0 +1,269 @@
+<mxGraphModel adaptiveColors="auto" dx="2400" dy="1320" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2400" pageHeight="1320" math="0" shadow="0">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+
+    <mxCell id="hdr_title" value="&lt;b style=&quot;font-size:24px&quot;&gt;HPicoRV32 — Subsistema de Depuración RISC-V 0.13.2 (Extremo a Extremo)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:14px&quot; color=&quot;#666666&quot;&gt;GDB / OpenOCD → USB-JTAG (BSCANE2) → Puente CDC APB 4-Fases → Debug Module (por_resetn) → CPU TMR+ECC y Árbitro SBA/W^X (sys_resetn)&lt;/font&gt;" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontFamily=Helvetica;" vertex="1" parent="1">
+      <mxGeometry x="30" y="18" width="2340" height="64" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="z_host" value="&lt;b&gt;HOST PC (macOS / Linux)&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=center;spacingTop=10;fillColor=#F5F5F5;strokeColor=#666666;strokeWidth=1.8;fontFamily=Helvetica;fontSize=14;fontColor=#222222;" vertex="1" parent="1">
+      <mxGeometry x="30" y="100" width="270" height="740" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_gdb" value="&lt;b&gt;riscv64-elf-gdb (18.1)&lt;/b&gt;&lt;br&gt;Símbolos DWARF (-g)&lt;br&gt;build/counter.elf&lt;br&gt;(DEBUG_SW=1)&lt;br&gt;&lt;i&gt;hbreak · stepi · set · x/wx&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#666666;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12.5;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_host">
+      <mxGeometry x="20" y="55" width="230" height="145" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_openocd" value="&lt;b&gt;OpenOCD (0.12+dev)&lt;/b&gt;&lt;br&gt;openocd_nexys_a7.cfg&lt;br&gt;IR: dtmcs=0x22 · dmi=0x23&lt;br&gt;Memoria: prefer_sba (sysbus)&lt;br&gt;&lt;i&gt;Traduce RSP ↔ JTAG / DMI&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#666666;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12.5;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_host">
+      <mxGeometry x="20" y="290" width="230" height="175" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_ftdi" value="&lt;b&gt;Puente USB-JTAG&lt;/b&gt;&lt;br&gt;FTDI FT2232HQ (0403:6010)&lt;br&gt;Canal 0 · 10 MHz&lt;br&gt;&lt;i&gt;TDI · TDO · TMS · TCK&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#E6E6E6;strokeColor=#666666;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12.5;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_host">
+      <mxGeometry x="20" y="555" width="230" height="145" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_gdb_ocd" value="TCP :3333 (GDB RSP)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#555555;strokeWidth=1.8;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_host" source="n_gdb" target="n_openocd">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_ocd_ftdi" value="USB (FTDI MPSSE)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#555555;strokeWidth=1.8;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_host" source="n_openocd" target="n_ftdi">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="z_fpga" value="&lt;b&gt;FPGA Digilent Nexys A7-100T (Artix-7 xc7a100tcsg324-1) — rtl/top/soc.v&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=left;spacingLeft=20;spacingTop=8;fillColor=#FAFAFA;strokeColor=#333333;strokeWidth=2.2;fontFamily=Helvetica;fontSize=14;fontColor=#222222;" vertex="1" parent="1">
+      <mxGeometry x="440" y="100" width="1930" height="1040" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="z_gen_dbg" value="&lt;font color=&quot;#B85450&quot;&gt;&lt;b&gt;generate if (ENABLE_DEBUG = 1&#39;b1)   [0 % overhead si ENABLE_DEBUG = 0]&lt;/b&gt;&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=left;spacingLeft=18;spacingTop=8;fillColor=none;strokeColor=#B85450;dashed=1;dashPattern=10 5;strokeWidth=2.2;fontFamily=Helvetica;fontSize=12.5;" vertex="1" parent="z_fpga">
+      <mxGeometry x="20" y="45" width="1020" height="815" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="z_jtck" value="&lt;b&gt;Dominio JTAG (jtck · jrst_n)&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=center;spacingTop=9;fillColor=#F3E5F5;strokeColor=#8E24AA;strokeWidth=1.8;fontFamily=Helvetica;fontSize=12.5;fontColor=#4A148C;" vertex="1" parent="z_gen_dbg">
+      <mxGeometry x="18" y="42" width="260" height="595" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_bscan" value="&lt;b&gt;hazard3_xilinx7_jtag_dtm&lt;/b&gt;&lt;br&gt;BSCANE2 USER3 (0x22 → DTMCS)&lt;br&gt;BSCANE2 USER4 (0x23 → DMI)&lt;br&gt;BUFG (bufg_jtck)&lt;br&gt;&lt;i&gt;TAP Artix-7 (ID 0x13631093)&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#E1BEE7;strokeColor=#8E24AA;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_jtck">
+      <mxGeometry x="18" y="50" width="224" height="165" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_drshift" value="&lt;b&gt;Registro de Desplazamiento&lt;/b&gt;&lt;br&gt;dr_shift[40:0]&lt;br&gt;&lt;i&gt;7b addr | 32b data | 2b op&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8E24AA;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_jtck">
+      <mxGeometry x="18" y="275" width="224" height="95" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_dtmcore" value="&lt;b&gt;hazard3_jtag_dtm_core&lt;/b&gt;&lt;br&gt;FSM DMI (idle=4, abits=7)&lt;br&gt;dmireset · sticky op error&lt;br&gt;&lt;i&gt;Maestro APB lado src_*&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#E1BEE7;strokeColor=#8E24AA;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_jtck">
+      <mxGeometry x="18" y="430" width="224" height="145" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_bscan_dr" value="CAPTURE / SHIFT / UPDATE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#8E24AA;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=default;" edge="1" parent="z_jtck" source="n_bscan" target="n_drshift">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_dr_dtm" value="dmi_req / dmi_resp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#8E24AA;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=default;" edge="1" parent="z_jtck" source="n_drshift" target="n_dtmcore">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_sim_note" value="&lt;b&gt;Variante SIM / PolarFire&lt;/b&gt;&lt;br&gt;Con macro SIM_JTAG_PORTS:&lt;br&gt;&lt;b&gt;hazard3_jtag_dtm&lt;/b&gt; (4 pines)&lt;br&gt;tck · tms · tdi · tdo · trst_n&lt;br&gt;&lt;i&gt;Verilator RBB (:9824) / Icarus&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFF8E1;strokeColor=#F9A825;dashed=1;strokeWidth=1.6;fontFamily=Helvetica;fontSize=11.5;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_gen_dbg">
+      <mxGeometry x="18" y="655" width="260" height="140" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="z_cdc" value="&lt;b&gt;Frontera CDC (jtck ↔ clk)&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=center;spacingTop=9;fillColor=#FFFDE7;strokeColor=#D6B656;dashed=1;dashPattern=8 4;strokeWidth=2;fontFamily=Helvetica;fontSize=12.5;fontColor=#7F6000;" vertex="1" parent="z_gen_dbg">
+      <mxGeometry x="388" y="42" width="235" height="675" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_cdc_req" value="&lt;b&gt;sync_req (2×FF)&lt;/b&gt;&lt;br&gt;hazard3_sync_1bit&lt;br&gt;ASYNC_REG = TRUE&lt;br&gt;&lt;i&gt;src_req → dst_req&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_cdc">
+      <mxGeometry x="18" y="50" width="199" height="110" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_cdc_data" value="&lt;b&gt;hazard3_apb_async_bridge&lt;/b&gt;&lt;br&gt;Handshake 4 fases (req/ack)&lt;br&gt;Registros estáticos:&lt;br&gt;paddr/pwdata/pwrite [39:0]&lt;br&gt;prdata/pslverr [32:0]" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D6B656;strokeWidth=1.3;fontFamily=Helvetica;fontSize=11.5;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_cdc">
+      <mxGeometry x="18" y="220" width="199" height="155" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_cdc_ack" value="&lt;b&gt;sync_ack (2×FF)&lt;/b&gt;&lt;br&gt;hazard3_sync_1bit&lt;br&gt;ASYNC_REG = TRUE&lt;br&gt;&lt;i&gt;dst_ack → src_ack&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_cdc">
+      <mxGeometry x="18" y="435" width="199" height="110" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_xdc" value="&lt;b&gt;Nexys-A7-100T-Debug.xdc&lt;/b&gt;&lt;br&gt;set_clock_groups -async&lt;br&gt;jtag_tck_clk ↔ sys_clk_pin" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFE0B2;strokeColor=#E65100;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10.5;spacing=4;align=center;verticalAlign=middle;" vertex="1" parent="z_cdc">
+      <mxGeometry x="18" y="575" width="199" height="75" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_cdc_req" value="req" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;strokeColor=#B7950B;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10.5;labelBackgroundColor=default;" edge="1" parent="z_cdc" source="n_cdc_data" target="n_cdc_req">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_cdc_ack" value="ack" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;strokeColor=#B7950B;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10.5;labelBackgroundColor=default;" edge="1" parent="z_cdc" source="n_cdc_ack" target="n_cdc_data">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="z_dm" value="&lt;b&gt;Dominio clk (100 MHz) · por_resetn&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=center;spacingTop=9;fillColor=#E3F2FD;strokeColor=#1976D2;strokeWidth=1.8;fontFamily=Helvetica;fontSize=12.5;fontColor=#0D47A1;" vertex="1" parent="z_gen_dbg">
+      <mxGeometry x="725" y="42" width="277" height="753" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_dm_sub" value="&lt;i&gt;Inmune a ndmreset (sesión JTAG persistente)&lt;/i&gt;" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontFamily=Helvetica;fontSize=11;fontColor=#1565C0;" vertex="1" parent="z_dm">
+      <mxGeometry x="12" y="30" width="253" height="24" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_dm_ctrl" value="&lt;b&gt;hpicorv32_dm — Control de Hart&lt;/b&gt;&lt;br&gt;APB-DMI Slave (dmi_paddr[8:2])&lt;br&gt;dmcontrol · dmstatus · haltsum0&lt;br&gt;haltreq · resumereq · resethaltreq&lt;br&gt;step · ebreakm · ndmreset" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1976D2;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_dm">
+      <mxGeometry x="16" y="60" width="245" height="165" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_dm_abs" value="&lt;b&gt;Abstract Access Register&lt;/b&gt;&lt;br&gt;abstractcs (progbuf=0, datacount=1)&lt;br&gt;command · data0 (32b)&lt;br&gt;FSM: IDLE → REG → REG_WAIT&lt;br&gt;x0..x31 · dcsr · dpc · misa · mstatus&lt;br&gt;tselect / tdata1 / tdata2 (2 HW BP)" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1976D2;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_dm">
+      <mxGeometry x="16" y="255" width="245" height="200" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_dm_sba" value="&lt;b&gt;System Bus Access (SBA)&lt;/b&gt;&lt;br&gt;sbcs · sbaddress0 · sbdata0&lt;br&gt;8 / 16 / 32 bits · autoinc · sberror&lt;br&gt;&lt;i&gt;Lectura/escritura de bus sin CPU&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1976D2;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_dm">
+      <mxGeometry x="16" y="485" width="245" height="165" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_dm_rst" value="&lt;b&gt;Reset DTM y DM:&lt;/b&gt; rst_n = por_resetn&lt;br&gt;(solo Power-On Reset / CPU_RESETN)" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#388E3C;strokeWidth=1.2;fontFamily=Helvetica;fontSize=11;spacing=4;align=center;verticalAlign=middle;" vertex="1" parent="z_dm">
+      <mxGeometry x="16" y="678" width="245" height="56" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_dtm_cdc" value="APB src_*&lt;br&gt;(jtck)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#8E24AA;strokeWidth=1.8;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_gen_dbg" source="n_dtmcore" target="n_cdc_data">
+      <mxGeometry relative="1" as="geometry">
+        <Array as="points">
+          <mxPoint x="333" y="523"/>
+          <mxPoint x="333" y="378"/>
+        </Array>
+      </mxGeometry>
+    </mxCell>
+
+    <mxCell id="e_cdc_dm" value="APB-DMI&lt;br&gt;dst_* (clk)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#1976D2;strokeWidth=1.8;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.55;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_gen_dbg" source="n_cdc_data" target="n_dm_ctrl">
+      <mxGeometry relative="1" as="geometry">
+        <Array as="points">
+          <mxPoint x="674" y="316"/>
+          <mxPoint x="674" y="193"/>
+        </Array>
+      </mxGeometry>
+    </mxCell>
+
+    <mxCell id="n_clk_por" value="&lt;b&gt;Reloj y POR (soc.v)&lt;/b&gt;&lt;br&gt;clk = 100 MHz (E3) · resetn (C12)&lt;br&gt;reset_cnt[5:0] (63 cyc) → por_resetn" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#F3E5F5;strokeColor=#7B1FA2;strokeWidth=1.5;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_fpga">
+      <mxGeometry x="20" y="935" width="280" height="82" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_rst_gate" value="&lt;b&gt;Puerta de Aislamiento de Reset (soc.v):&lt;/b&gt;&lt;br&gt;sys_resetn = por_resetn &amp;&amp; !(ENABLE_DEBUG &amp;&amp; dbg_sys_reset_req)&lt;br&gt;&lt;i&gt;ndmreset reinicia CPU/BRAM/MMIO sin cortar la sesión GDB/OpenOCD&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FCE4EC;strokeColor=#C2185B;strokeWidth=2;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_fpga">
+      <mxGeometry x="410" y="935" width="630" height="82" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="z_soc" value="&lt;b&gt;Dominio clk (100 MHz) · sys_resetn (Núcleo Endurecido y Bus Harvard)&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=center;spacingTop=10;fillColor=#FFF3E0;strokeColor=#E65100;strokeWidth=2.2;fontFamily=Helvetica;fontSize=13.5;fontColor=#BF360C;" vertex="1" parent="z_fpga">
+      <mxGeometry x="1210" y="45" width="700" height="972" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_cpu" value="&lt;b&gt;picorv32 (HPicoRV32 · RV32I) — rtl/core/picorv32.v&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=center;spacingTop=9;fillColor=#FFFFFF;strokeColor=#E65100;strokeWidth=1.8;fontFamily=Helvetica;fontSize=12.5;fontColor=#BF360C;" vertex="1" parent="z_soc">
+      <mxGeometry x="22" y="55" width="656" height="360" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_cpu_tmr" value="&lt;b&gt;PC y Control [TMR 2-de-3]&lt;/b&gt;&lt;br&gt;reg_pc · reg_next_pc · cpu_state&lt;br&gt;mem_state · latched_rd&lt;br&gt;&lt;i&gt;Auto-curación 1 ciclo · dpc vía TMR&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#E1BEE7;strokeColor=#7B1FA2;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="n_cpu">
+      <mxGeometry x="18" y="48" width="300" height="130" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_cpu_dbg" value="&lt;b&gt;Lógica Debug en CPU&lt;/b&gt;&lt;br&gt;dbg_halted_r (fuera del TMR)&lt;br&gt;dbg_bus_idle · bp0 / bp1 (PC match)&lt;br&gt;&lt;i&gt;ebreak → halt · step en 2 etapas&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1565C0;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="n_cpu">
+      <mxGeometry x="338" y="48" width="300" height="130" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_cpu_regs" value="&lt;b&gt;Banco de Registros cpuregs[0..31] + Hsiao SEC-DED (39,32)&lt;/b&gt;&lt;br&gt;14×RAM32M (LUTRAM) · Lectura DM vía decoded_rs1 (0 LUTs en cpuregs_raddr1/2)&lt;br&gt;&lt;i&gt;Scrubbing inhibido en halt (sin efecto observador en contadores SBU)&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFF9C4;strokeColor=#F9A825;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="n_cpu">
+      <mxGeometry x="18" y="205" width="620" height="132" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_arb" value="&lt;b&gt;Árbitro 0-Wait CPU vs. SBA + Decodificador Harvard W^X (soc.v)&lt;/b&gt;&lt;br&gt;Petición combinacional: bus_is_sba (alternancia justa last_owner_sba_r)&lt;br&gt;Respuesta registrada: bus_resp_sba = bus_owner_sba_r · harv_err_pulse_r (1 ciclo)&lt;br&gt;&lt;i&gt;Rompe camino crítico sbus_valid → mem_ready / next_reg_pc&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFE0B2;strokeColor=#EF6C00;strokeWidth=1.8;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_soc">
+      <mxGeometry x="22" y="495" width="656" height="135" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_imem" value="&lt;b&gt;IMEM (32 KB)&lt;/b&gt;&lt;br&gt;bram_ecc (8192×39b)&lt;br&gt;0x0000_0000..7FFF&lt;br&gt;Hsiao ECC RTL&lt;br&gt;──────────&lt;br&gt;&lt;b&gt;Política W^X:&lt;/b&gt;&lt;br&gt;• CPU: R/O (W→CAUSE=4)&lt;br&gt;• SBA: R/W con ECC&lt;br&gt;&lt;i&gt;(gdb load / ebreak)&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#C8E6C9;strokeColor=#2E7D32;strokeWidth=1.4;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_soc">
+      <mxGeometry x="22" y="710" width="206" height="240" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_dmem" value="&lt;b&gt;DMEM (8 KB)&lt;/b&gt;&lt;br&gt;bram_ecc (2048×39b)&lt;br&gt;0x0000_8000..9FFF&lt;br&gt;Vivado Soft ECC IP&lt;br&gt;──────────&lt;br&gt;&lt;b&gt;R/W + RMW + Scrub:&lt;/b&gt;&lt;br&gt;• CPU y SBA: R/W&lt;br&gt;• Escritura GDB/SBA&lt;br&gt;re-codifica ECC 39b&lt;br&gt;&lt;i&gt;(bit-flip lógico SW)&lt;/i&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#C8E6C9;strokeColor=#2E7D32;strokeWidth=1.4;fontFamily=Helvetica;fontSize=12;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_soc">
+      <mxGeometry x="247" y="710" width="206" height="240" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="n_mmio" value="&lt;b&gt;Periféricos MMIO&lt;/b&gt;&lt;br&gt;• LEDs[14:0] + trap&lt;br&gt;0x1000_0000&lt;br&gt;• simpleuart + fatal_tx&lt;br&gt;0x2000_0004 / 08&lt;br&gt;• Telemetría ECC R/O&lt;br&gt;0x3000_0000..0C&lt;br&gt;──────────&lt;br&gt;• Dir. inválida SBA&lt;br&gt;→ sbus_err_r (err=2)" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#DCEDC8;strokeColor=#558B2F;strokeWidth=1.4;fontFamily=Helvetica;fontSize=11.5;spacing=6;align=center;verticalAlign=middle;" vertex="1" parent="z_soc">
+      <mxGeometry x="472" y="710" width="206" height="240" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_cpu_arb" value="cpu_mem_* (valid / instr / addr / wdata / wstrb / ready)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#E65100;strokeWidth=1.8;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_soc" source="n_cpu" target="n_arb">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_arb_imem" value="imem_sel · W^X" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#2E7D32;strokeWidth=1.6;exitX=0.16;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=10.5;labelBackgroundColor=default;" edge="1" parent="z_soc" source="n_arb" target="n_imem">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_arb_dmem" value="dmem_sel · R/W" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#2E7D32;strokeWidth=1.6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=10.5;labelBackgroundColor=default;" edge="1" parent="z_soc" source="n_arb" target="n_dmem">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_arb_mmio" value="mmio_sel · sbus_err" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#558B2F;strokeWidth=1.6;exitX=0.84;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=10.5;labelBackgroundColor=default;" edge="1" parent="z_soc" source="n_arb" target="n_mmio">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_dm_ctrl_cpu" value="halt / resume&lt;br&gt;step / bp0,1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#1565C0;strokeWidth=2;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.314;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_fpga" source="n_dm_ctrl" target="n_cpu">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_dm_abs_regs" value="GPR / PC / CSR&lt;br&gt;(Abstract)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#1565C0;strokeWidth=2;exitX=1;exitY=0.145;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_fpga" source="n_dm_abs" target="n_cpu_regs">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_dm_sba_arb" value="sbus_*&lt;br&gt;(SBA 0-wait)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#EF6C00;strokeWidth=2;exitX=1;exitY=0.212;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_fpga" source="n_dm_sba" target="n_arb">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_por_gate" value="por_resetn" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;strokeColor=#C2185B;strokeWidth=1.8;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_fpga" source="n_clk_por" target="n_rst_gate">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_ndm_gate" value="dbg_sys_reset_req" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;strokeColor=#C2185B;strokeWidth=1.8;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_fpga" source="n_dm_rst" target="n_rst_gate">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_gate_soc" value="sys_resetn" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;strokeColor=#C2185B;strokeWidth=2;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.958;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="z_fpga" source="n_rst_gate" target="z_soc">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_ftdi_bscan" value="USB-JTAG&lt;br&gt;(10 MHz)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;strokeColor=#555555;strokeWidth=2.2;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Helvetica;fontSize=11;labelBackgroundColor=default;" edge="1" parent="1" source="n_ftdi" target="n_bscan">
+      <mxGeometry relative="1" as="geometry">
+        <Array as="points">
+          <mxPoint x="370" y="728"/>
+          <mxPoint x="370" y="320"/>
+        </Array>
+      </mxGeometry>
+    </mxCell>
+
+    <mxCell id="z_legend" value="&lt;b&gt;Leyenda de Dominios, Resets y Flujos&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;verticalAlign=top;align=left;spacingLeft=18;spacingTop=8;fillColor=#F8F9FA;strokeColor=#999999;strokeWidth=1.4;fontFamily=Helvetica;fontSize=12.5;fontColor=#333333;" vertex="1" parent="1">
+      <mxGeometry x="30" y="1165" width="2340" height="130" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="lg_1" value="&lt;b&gt;Host PC&lt;/b&gt; (GDB / OpenOCD / FTDI)" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#F5F5F5;strokeColor=#666666;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="20" y="40" width="368" height="34" as="geometry"/>
+    </mxCell>
+    <mxCell id="lg_2" value="&lt;b&gt;Dominio jtck&lt;/b&gt; (BSCANE2 · DTM)" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#F3E5F5;strokeColor=#8E24AA;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="408" y="40" width="368" height="34" as="geometry"/>
+    </mxCell>
+    <mxCell id="lg_3" value="&lt;b&gt;Frontera CDC&lt;/b&gt; (4-Fases · 2×FF ASYNC_REG)" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFDE7;strokeColor=#D6B656;dashed=1;strokeWidth=1.6;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="796" y="40" width="368" height="34" as="geometry"/>
+    </mxCell>
+    <mxCell id="lg_4" value="&lt;b&gt;clk 100 MHz + por_resetn&lt;/b&gt; (DM inmune)" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1976D2;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="1184" y="40" width="368" height="34" as="geometry"/>
+    </mxCell>
+    <mxCell id="lg_5" value="&lt;b&gt;clk 100 MHz + sys_resetn&lt;/b&gt; (CPU + Árbitro)" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E65100;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="1572" y="40" width="368" height="34" as="geometry"/>
+    </mxCell>
+    <mxCell id="lg_6" value="&lt;b&gt;Memorias ECC / W^X / MMIO&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#C8E6C9;strokeColor=#2E7D32;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="1960" y="40" width="360" height="34" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="lg_7" value="&lt;font color=&quot;#B85450&quot;&gt;&lt;b&gt;- - -  generate if (ENABLE_DEBUG=1) → 0 % overhead si 0&lt;/b&gt;&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#B85450;dashed=1;dashPattern=8 4;strokeWidth=1.6;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="20" y="86" width="560" height="34" as="geometry"/>
+    </mxCell>
+    <mxCell id="lg_8" value="&lt;font color=&quot;#1565C0&quot;&gt;&lt;b&gt;━━  Control / Abstract (halt, step, GPR, BP)&lt;/b&gt;&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1565C0;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="600" y="86" width="560" height="34" as="geometry"/>
+    </mxCell>
+    <mxCell id="lg_9" value="&lt;font color=&quot;#EF6C00&quot;&gt;&lt;b&gt;━━  Bus SBA / CPU 0-wait (mem_*)&lt;/b&gt;&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EF6C00;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="1180" y="86" width="560" height="34" as="geometry"/>
+    </mxCell>
+    <mxCell id="lg_10" value="&lt;font color=&quot;#C2185B&quot;&gt;&lt;b&gt;━━  Reset aislado (por_resetn vs sys_resetn)&lt;/b&gt;&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C2185B;strokeWidth=1.3;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="z_legend">
+      <mxGeometry x="1760" y="86" width="560" height="34" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>
