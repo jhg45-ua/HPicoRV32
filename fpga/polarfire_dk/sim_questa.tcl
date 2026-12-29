@@ -1,9 +1,9 @@
 # ==============================================================================
 # Proyecto: HPicoRV32 (Hardened PicoRV32)
-# Script:   scripts/fi/questa/sim_questa.tcl
+# Script:   fpga/polarfire_dk/sim_questa.tcl
 # Propósito: Compila y simula el RTL y un testbench en Questa (desde la raíz)
 # Uso:      make sw APP=counter SIM_FAST=1
-#           vsim -c -do scripts/fi/questa/sim_questa.tcl
+#           vsim -c -do fpga/polarfire_dk/sim_questa.tcl
 # Variables de entorno opcionales:
 #   TB_TOP=tb_soc | IMEM_WORDS=8192 | DMEM_WORDS=2048 | PLUSARGS=""
 #   GUI=1 (si vale 1 no hace quit -f al final)
@@ -19,9 +19,13 @@ proc get_env {name default_val} {
     return $default_val
 }
 
-set script_dir [file dirname [file normalize [info script]]]
-set repo_root  [file normalize "$script_dir/../.."]
-cd $repo_root
+# En Questa 'vsim -do', [info script] suele devolver "" (y apunta a /mtitcl/vsim),
+# por lo que usamos [pwd] validando que sea la raíz del repositorio.
+set repo_root [file normalize [pwd]]
+if {![file exists "$repo_root/rtl/top/soc.v"]} {
+    puts "ERROR: Ejecuta este script desde la raíz del repo HPicoRV32 (directorio actual: $repo_root)"
+    quit -f -code 1
+}
 
 set work_dir   "$repo_root/build/questa/work"
 set tb_top     [get_env TB_TOP     "tb_soc"]
