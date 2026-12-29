@@ -27,9 +27,10 @@ module polarfire_dk_top (
   wire pll_lock;
 
   PF_CCC_C0 u_ccc (
-      .REF_CLK_0    (REF_CLK_50MHz),
-      .OUT0_FABCLK_0(clk_100m),
-      .PLL_LOCK_0   (pll_lock)
+      .REF_CLK_0        (REF_CLK_50MHz),
+      .OUT0_FABCLK_0    (clk_100m),
+      .PLL_LOCK_0       (pll_lock),
+      .PLL_POWERDOWN_N_0(1'b1)
   );
 
   // Mantiene el SoC en reset hasta que el botón esté suelto y el PLL enganchado

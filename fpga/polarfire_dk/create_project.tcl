@@ -70,11 +70,21 @@ foreach f $rtl_files {
     create_links -hdl_source $f
 }
 
-# 4. Importar restricciones físicas (.pdc) y de reloj (.sdc)
+# 4. Copiar firmware.hex a synthesis/ para que Synplify resuelva $readmemh("firmware.hex", mem)
+set hex_src "$repo_root/build/firmware.hex"
+if {[file exists $hex_src]} {
+    file mkdir "$proj_dir/synthesis"
+    file copy -force $hex_src "$proj_dir/synthesis/firmware.hex"
+    puts "INFO: Copiado $hex_src -> $proj_dir/synthesis/firmware.hex"
+} else {
+    puts "WARNING: No existe $hex_src (ejecuta primero: make sw APP=counter)"
+}
+
+# 5. Importar restricciones físicas (.pdc) y de reloj (.sdc)
 create_links -io_pdc "$script_dir/polarfire_dk.pdc"
 create_links -sdc    "$script_dir/polarfire_dk.sdc"
 
-# 5. Establecer módulo raíz y asociar restricciones al flujo de síntesis / P&R
+# 6. Establecer módulo raíz y asociar restricciones al flujo de síntesis / P&R
 build_design_hierarchy
 set_root -module {polarfire_dk_top::work}
 
