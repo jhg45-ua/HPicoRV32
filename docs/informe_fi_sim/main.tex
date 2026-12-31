@@ -12,19 +12,19 @@
 \carbonheader
   {HPicoRV32 \;\textbullet\; INFORME TÉCNICO DE SIMULACIÓN FI}
   {Evaluación 1-SEU de HPicoRV32 en Vivado XSim}
-  {Metodología no intrusiva, optimización por \textit{snapshots}, matriz de ablación en CoreMark y proyección LEO}
+  {Metodología no intrusiva, optimización por \textit{snapshots}, comparativa de configuraciones en CoreMark y proyección LEO}
   {\textbf{Julián Hinojosa Gil} \quad\textbar\quad \texttt{CoreMark (IMEM 32\,KB + DMEM 8\,KB)} \quad\textbar\quad Diciembre de 2026}
 
 % --- Fila de 4 KPIs ejecutivos (enlazados a metrics.tex) ---
 \noindent
 \begin{minipage}[t]{0.238\textwidth}
-  \carbonkpi{\cmHarmOO}{Fallos dañinos \texttt{(1,1)}}{0 de \cmRuns{} ejecuciones}
+  \carbonkpi{\cmHarmOO}{Fallos dañinos con TMR y ECC}{0 de \cmRuns{} ejecuciones}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.238\textwidth}
   \carbonkpi{\cmCkptSpeedup}{Aceleración \textit{snapshots}}{De \cmTimeNoCkptH{} a \cmTimeSeqH{} (\texttt{K=\cmCkptK})}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.238\textwidth}
-  \carbonkpi{0\,cyc}{Latencia TMR}{Saneamiento 100\,\% comb.}
+  \carbonkpi{0 ciclos}{Latencia de votación TMR}{Enmascaramiento combinacional}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.238\textwidth}
   \carbonkpi{0 diffs}{Equivalencia \textit{ckpts}}{Bit a bit en 4 estados (\texttt{K=2/8})}
@@ -33,11 +33,16 @@
 \vspace{0.45em}
 
 \subsection*{Resumen ejecutivo}
-Este documento sintetiza la campaña de inyección externa de fallos \texttt{1-SEU} sobre el SoC endurecido \textbf{HPicoRV32} ejecutando \textbf{CoreMark}~\cite{coremark} en Vivado XSim v2025.2 ($4 \times \cmRuns$ ejecuciones, \texttt{seed=\cmSeed}):
+Este documento sintetiza la campaña de inyección externa de fallos \texttt{1-SEU} sobre el SoC endurecido \textbf{HPicoRV32} ejecutando \textbf{CoreMark}~\cite{coremark} en Vivado XSim v2025.2 ($4 \times \cmRuns$ ejecuciones, \texttt{seed=\cmSeed}).
+Las configuraciones se indican como \texttt{(TMR, ECC)}, con \texttt{0}
+para un mecanismo deshabilitado y \texttt{1} para uno habilitado.
 \begin{itemize}
-  \item \textbf{Mitigación completa en \texttt{(1,1)}:} los eventos dañinos caen de \textbf{\cmHarmZZ} en el diseño base \texttt{(0,0)} a \textbf{\cmHarmOO} en \texttt{(1,1)}, con \cmDetTotalOO{} reparaciones hardware efectivas.
+  \item \textbf{Fallos dañinos observados.} La proporción de ejecuciones
+con fallos dañinos pasó del \textbf{\cmHarmZZ} en la configuración base
+\texttt{(0,0)} al \textbf{\cmHarmOO} en la configuración \texttt{(1,1)},
+en la que se registraron \cmDetTotalOO{} reparaciones hardware efectivas.
   \item \textbf{Simulación acelerada sin pérdida de exactitud:} los \textit{snapshots} en 4 estados (\texttt{K=\cmCkptK}) validan con \texttt{0} diferencias bit a bit y reducen el tiempo de campaña en \textbf{\cmTimeSavedH} (\cmCkptSpeedup), capturando el 87.5\,\% del techo de Amdahl; el paralelismo \texttt{-j 4} baja la ejecución a \textbf{\cmTimeParH} (\cmParTag).
-  \item \textbf{Riesgo en misiones largas:} el ECC reactivo deja un \cmLatOO\,\% de fallos \texttt{Latent} en BRAM; en órbita LEO polar a 1 año esto implica \cmLeoSsoNoScrubLat--\cmLeoSsoNoScrubFull{} de probabilidad de DBE sin barrido, reducible por debajo de \cmLeoSsoScrubMin{} con un \textit{background scrubber} de 1\,min.
+  \item \textbf{Riesgo en misiones largas:} el ECC reactivo deja un \cmLatOO\,\% de fallos \texttt{Latent} en BRAM; en órbita LEO polar a 1 año esto implica \cmLeoSsoNoScrubLat--\cmLeoSsoNoScrubFull{} de probabilidad de acumular dos bits alterados en una misma palabra ECC sin barrido, reducible por debajo de \cmLeoSsoScrubMin{} con un \textit{background scrubber} de 1\,min.
 \end{itemize}
 
 % =============================================================================
@@ -56,9 +61,10 @@ Este documento sintetiza la campaña de inyección externa de fallos \texttt{1-S
     \toprule
     \carbonthead \textbf{Dominio} & \textbf{Técnica} & \textbf{Alcance físico y comportamiento ante 1-SEU} \\
     \midrule
-    Control CPU & TMR selectivo & 5 registros críticos (\texttt{reg\_pc}, \texttt{reg\_next\_pc}, \texttt{cpu\_state}, \texttt{mem\_state}, \texttt{latched\_rd}) con votación combinacional y \textit{self-healing} en 1 ciclo. \\
-    Banco \texttt{cpuregs} & Hsiao (39,32)~\cite{hsiao1970} & 31 registros en LUTRAM (\texttt{14 RAM32M}): corrige SBE en lectura con corrección automática en el banco y dispara \texttt{trap} ante DBE. \\
-    IMEM / DMEM & Hsiao (39,32) & Controlador \texttt{bram\_ecc.v}: corrige SBE al vuelo y reescribe en \texttt{ST\_SCRUB} (+1 ciclo); DBE detiene la ejecución (\textit{Hard-Trap}). \\
+    Control CPU & TMR selectivo & 5 registros críticos (\texttt{reg\_pc}, \texttt{reg\_next\_pc}, \texttt{cpu\_state}, \texttt{mem\_state}, \texttt{latched\_rd}) con votación combinacional que enmascara el fallo en la salida
+y \textit{self-healing} que repara la réplica en el siguiente flanco de reloj. \\
+    Banco \texttt{cpuregs} & Hsiao (39,32)~\cite{hsiao1970} & 31 registros en LUTRAM (\texttt{14 RAM32M}): corrige SBU en lectura con corrección automática en el banco y dispara \texttt{trap} ante DBU. \\
+    IMEM / DMEM & Hsiao (39,32) & Controlador \texttt{bram\_ecc.v}: corrige SBU al vuelo y reescribe en \texttt{ST\_SCRUB} (+1 ciclo); DBU detiene la ejecución (\textit{Hard-Trap}). \\
     Bus Harvard & Barrera \texttt{W\^{}X} & Impide escrituras en IMEM y ejecución desde DMEM por hardware (\texttt{harv\_err}), aislando saltos o accesos corruptos. \\
     \bottomrule
   \end{tabularx}
