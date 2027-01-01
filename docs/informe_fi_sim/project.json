@@ -9,5 +9,6 @@
   "forked_from": null,
   "checkpoints": {
     "mode": "engine_dependencies"
-  }
+  },
+  "dictionary_locale": "es_ES"
 }

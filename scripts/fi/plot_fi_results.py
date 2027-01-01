@@ -2,12 +2,13 @@
 """Generador de gráficas de la campaña 1-SEU de CoreMark y checkpoints (HPicoRV32).
 
 Lee directamente los CSV y logs generados por Vivado XSim en `results/xsim/` y produce
-5 figuras listas para presentación o memoria técnica:
+6 figuras listas para presentación o memoria técnica:
   1. `01_mem_active_vs_full`:   comparativa `vec_sum (full)` -> `vec_sum (active)` -> `CoreMark (active)`.
-  2. `02_coremark_ablation_ci`: matriz de ablación `4 x 100` con IC 95 % de Wilson y tasa ponderada por bits.
+  2. `02_coremark_ablation_ci`: comparativa de configuraciones `4 x 100` y proporción observada de fallos dañinos.
   3. `03_checkpoints_savings_amdahl`: tiempos reales `K=0/2/8` (`N=25`) y curva de Amdahl (`K=1..32`).
   4. `04_detect_latency_exposure`: latencias de detección HW en `(1,1)` en ciclos y ms @ 100 MHz.
-  5. `05_p4_roadmap_leo_parallel`: riesgo Poisson de DBE en órbita LEO (1 año) y escalado paralelo.
+  5. `05_leo_sbu_dbu`: riesgo de acumulación de SBU en órbita LEO (1 año).
+  6. `06_campaign_parallel`: tiempos de campaña y proyección de escalado paralelo.
 
 Uso:
   python3 scripts/fi/plot_fi_results.py
@@ -212,11 +213,6 @@ def wilson_ci(k: int, n: int, z: float = 1.959963984540054):
     center = (p + z2_n / 2.0) / denom
     half = (z * math.sqrt((p * (1.0 - p) + z2_n / 4.0) / n)) / denom
     return max(0.0, center - half), min(1.0, center + half)
-
-
-def clopper_pearson_upper_zero(n: int, alpha: float = 0.05) -> float:
-    """Cota superior exacta unilateral al (1 - alpha) cuando se observan 0 fallos en n ensayos."""
-    return 1.0 - (alpha ** (1.0 / n))
 
 
 def post_stratified_harmful(rows, cfg_key: str, log: dict = None) -> float:
@@ -466,7 +462,7 @@ def plot_01_mem_active_vs_full(plt, campaign, out_path: Path, dpi: int):
 
 
 def plot_02_coremark_ablation_ci(plt, campaign, out_path: Path, dpi: int):
-    """Figura 2: Matriz de ablación CoreMark (4x100) + IC 95 % Wilson y tasa ponderada."""
+    """Figura 2: Comparativa de configuraciones en CoreMark (4x100)."""
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.4), gridspec_kw={"width_ratios": [1.08, 1.0]})
     style_axes(ax1)
     style_axes(ax2)
@@ -517,51 +513,33 @@ def plot_02_coremark_ablation_ci(plt, campaign, out_path: Path, dpi: int):
     ax1.set_title("A. Taxonomía Travessini en CoreMark (N=100)", loc="left", fontsize=11, fontweight="bold", color=CARBON_TEXT)
     ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, frameon=False, fontsize=8.5)
 
-    # --- Panel B: Dañinos crudos + IC 95 % Wilson + ponderación física por bits activos ---
-    raw_k, raw_n, raw_pct, err_lo, err_hi, weighted_pct = [], [], [], [], [], []
+    # --- Panel B: Proporción observada de ejecuciones con fallos dañinos ---
+    totals = []
+    harmful_counts = []
     for cfg_key, _lbl, _stem in CONFIGS:
         rows = campaign[cfg_key]["rows"]
-        k = sum(1 for r in rows if r["outcome"] in HARMFUL_CATS)
-        n = len(rows)
-        lo, hi = wilson_ci(k, n)
-        p = k / n
-        raw_k.append(k)
-        raw_n.append(n)
-        raw_pct.append(p * 100.0)
-        err_lo.append(max(0.0, (p - lo) * 100.0))
-        err_hi.append(max(0.0, (hi - p) * 100.0))
-        weighted_pct.append(post_stratified_harmful(rows, cfg_key, campaign[cfg_key]["log"]) * 100.0)
+        totals.append(len(rows))
+        harmful_counts.append(sum(1 for row in rows if row["outcome"] in HARMFUL_CATS))
+    percentages = [100 * harmful / total for harmful, total in zip(harmful_counts, totals)]
 
-    ax2.bar(xs, raw_pct, width=0.48, color=[CARBON_RED, CARBON_ORANGE, CARBON_BLUE, CARBON_GREEN],
-            alpha=0.88, edgecolor=CARBON_TEXT, linewidth=0.7,
-            label="Tasa cruda (muestreo 1/3) + margen IC 95% Wilson", zorder=3)
-    ax2.errorbar(xs, raw_pct, yerr=[err_lo, err_hi], fmt="none", ecolor=CARBON_TEXT,
-                 elinewidth=1.6, capsize=6, capthick=1.4, zorder=4)
-    ax2.scatter(xs, weighted_pct, marker="D", s=68, color="#002D9C", edgecolor="white",
-                linewidth=1.1, zorder=5, label="Tasa ponderada por tamaño real en bits")
-
-    # Etiquetas numéricas claras junto a cada barra y rombo
-    for x, k_val, n_val, r_val, hi_e, w_val in zip(xs, raw_k, raw_n, raw_pct, err_hi, weighted_pct):
-        if r_val > 5:
-            ax2.text(x, r_val + hi_e + 1.5, f"Cruda: {r_val:.0f}%\nPond.: {w_val:.1f}%",
-                     ha="center", va="bottom", fontsize=8.8, fontweight="bold", family="monospace", color=CARBON_TEXT)
-        elif r_val > 0:
-            ax2.text(x, r_val + hi_e + 1.8, f"Cruda: {r_val:.0f}% ({k_val}/{n_val})\nPond.: {w_val:.2f}%",
-                     ha="center", va="bottom", fontsize=8.8, fontweight="bold", family="monospace", color="#0043CE")
-        else:
-            cp_one_sided = clopper_pearson_upper_zero(n_val) * 100.0
-            ax2.text(x, hi_e + 1.8,
-                     f"0/{n_val} (0.0%)\nIC Wilson ≤ {hi_e:.2f}%\n(unilat. 95% ≤ {cp_one_sided:.2f}%)",
-                     ha="center", va="bottom", fontsize=8.4, fontweight="bold", family="monospace", color=CARBON_GREEN)
+    bars = ax2.bar(xs, percentages, width=0.48,
+                   color=[CARBON_RED, CARBON_ORANGE, CARBON_BLUE, CARBON_GREEN],
+                   alpha=0.88, edgecolor=CARBON_TEXT, linewidth=0.7, zorder=3)
+    ax2.bar_label(
+        bars,
+        labels=[f"{pct:g} % ({harmful}/{total})"
+                for pct, harmful, total in zip(percentages, harmful_counts, totals)],
+        padding=5, fontsize=8.8, fontweight="bold", color=CARBON_TEXT,
+    )
 
     ax2.set_xticks(xs)
     ax2.set_xticklabels(labels, fontsize=9.5, color=CARBON_TEXT)
-    ax2.set_ylim(0, 56)
-    ax2.set_ylabel("Tasa de fallos dañinos (%)", fontsize=10.2, color=CARBON_TEXT)
-    ax2.set_title("B. Margen de error (Wilson 95%) vs. área real", loc="left", fontsize=11, fontweight="bold", color=CARBON_TEXT)
-    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=1, frameon=False, fontsize=8.5)
+    ax2.set_ylim(0, max(10, max(percentages) * 1.25))
+    ax2.set_ylabel("Ejecuciones con fallos dañinos (%)", fontsize=10.2, color=CARBON_TEXT)
+    ax2.set_title("B. Proporción observada por configuración",
+                  loc="left", fontsize=11, fontweight="bold", color=CARBON_TEXT)
 
-    fig.suptitle("Ablación 1-SEU en CoreMark (mem=active, K=8, seed=42)",
+    fig.suptitle("Comparativa de configuraciones en CoreMark (mem=active, K=8, seed=42)",
                  x=0.04, ha="left", fontsize=12.8, fontweight="bold", color=CARBON_TEXT, y=0.98)
     fig.tight_layout(rect=[0, 0.08, 1, 0.93])
     fig.savefig(out_path, dpi=dpi, bbox_inches="tight")
@@ -796,11 +774,10 @@ def plot_04_detect_latency_exposure(plt, campaign, out_path: Path, dpi: int):
     plt.close(fig)
 
 
-def plot_05_p4_roadmap_leo_parallel(plt, campaign, out_path: Path, dpi: int):
-    """Figura 5 (Opcional P4): Riesgo Poisson de DBE en LEO (1 año) y escalado paralelo."""
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.4), gridspec_kw={"width_ratios": [1.12, 1.0]})
-    style_axes(ax1)
-    style_axes(ax2)
+def plot_05_leo_sbu_dbu(plt, campaign, out_path: Path, dpi: int):
+    """Proyección del riesgo anual de DBU con y sin barrido en órbita LEO."""
+    fig, ax = plt.subplots(figsize=(8.8, 4.7))
+    style_axes(ax)
 
     # Estimación de palabras latentes en (1,1) a partir de la fracción Latent real en IMEM y DMEM
     rows11 = campaign["1,1"]["rows"]
@@ -811,91 +788,90 @@ def plot_05_p4_roadmap_leo_parallel(plt, campaign, out_path: Path, dpi: int):
     lat_dmem_f = sum(1 for r in dmem_sub if r["outcome"] == "Latent") / max(len(dmem_sub), 1)
     lat_words = round(lat_imem_f * log11["imem_active_w"] + lat_dmem_f * log11["dmem_active_w"])
 
-    # --- Panel A: Probabilidad de >= 1 DBE en 1 año (365 días) en órbita LEO ---
+    # Probabilidad de al menos un DBU en un año (365 días)
     orbits = [
-        ("LEO tranquila\n($r = 10^{-7}$ /bit·día)", 1e-7),
-        ("LEO polar / SSO\n($r = 10^{-6}$ /bit·día)", 1e-6),
-        ("LEO severa / SAA\n($r = 10^{-5}$ /bit·día)", 1e-5),
+        ("Tasa baja\n($r = 10^{-7}$ /bit·día)", 1e-7),
+        ("Tasa intermedia\n($r = 10^{-6}$ /bit·día)", 1e-6),
+        ("Tasa alta\n($r = 10^{-5}$ /bit·día)", 1e-5),
     ]
     scenarios = [
-        (f"Sin scrubber ({lat_words:,} w latentes)", lambda r: leo_dbe_probability(r, 365.0, lat_words, None), CARBON_ORANGE),
-        ("Sin scrubber (40 KB = 10,240 w)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, None), CARBON_RED),
-        ("Scrubber cada 1 min (40 KB)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, 60.0 / 86400.0), CARBON_BLUE),
-        ("Scrubber cada 1 s (40 KB)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, 1.0 / 86400.0), CARBON_GREEN),
+        (f"Sin barrido ({lat_words:,} palabras estimadas)", lambda r: leo_dbe_probability(r, 365.0, lat_words, None), CARBON_ORANGE),
+        ("Sin barrido (BRAM completa)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, None), CARBON_RED),
+        ("Barrido cada minuto (BRAM completa)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, 60.0 / 86400.0), CARBON_BLUE),
+        ("Barrido cada segundo (BRAM completa)", lambda r: leo_dbe_probability(r, 365.0, TOTAL_BRAM_WORDS_40KB, 1.0 / 86400.0), CARBON_GREEN),
     ]
 
-    ax1.set_yscale("log")
+    ax.set_yscale("log")
     x_orb = [0.0, 1.0, 2.0]
     w = 0.19
     offsets = [-1.5 * w, -0.5 * w, 0.5 * w, 1.5 * w]
     for off, (s_lbl, fn, color) in zip(offsets, scenarios):
         vals = [fn(r) for _, r in orbits]
         xs_bar = [x + off for x in x_orb]
-        ax1.bar(xs_bar, vals, width=w * 0.92, color=color, edgecolor="white", label=s_lbl, zorder=3)
+        ax.bar(xs_bar, vals, width=w * 0.92, color=color, edgecolor="white", label=s_lbl, zorder=3)
         for xb, v in zip(xs_bar, vals):
             txt = f"{v:.1f}%" if v >= 1.0 else (f"{v:.2f}%" if v >= 0.01 else f"{v:.1e}%")
-            ax1.text(xb, v * 1.35, txt, ha="center", va="bottom",
-                     fontsize=6.9, rotation=55, fontweight="bold", family="monospace", color=CARBON_TEXT)
+            ax.text(xb, v * 1.35, txt, ha="center", va="bottom",
+                     fontsize=8.5, rotation=55, fontweight="bold", family="monospace", color=CARBON_TEXT)
 
-    ax1.set_xticks(x_orb)
-    ax1.set_xticklabels([o[0] for o in orbits], fontsize=9, color=CARBON_TEXT)
-    ax1.set_ylim(1e-8, 6000.0)
-    ax1.set_ylabel("Probabilidad de ≥ 1 DBE en 1 año (%, log)", fontsize=10.2, color=CARBON_TEXT)
-    ax1.set_title("A. Riesgo de acumulación SBE→DBE (Poisson, 365 días)",
+    ax.set_xticks(x_orb)
+    ax.set_xticklabels([o[0] for o in orbits], fontsize=9, color=CARBON_TEXT)
+    ax.set_ylim(1e-8, 4000)
+    ax.set_ylabel("Probabilidad anual de al menos un DBU (%, escala log)", fontsize=10.2, color=CARBON_TEXT)
+    ax.set_title("Riesgo anual de DBU por acumulación de SBU",
                   loc="left", fontsize=11, fontweight="bold", color=CARBON_TEXT, pad=12)
-    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.19), ncol=2, frameon=False, fontsize=8.0)
-
-    # --- Panel B: Proyección de tiempo de campaña 4xN con paralelismo en 8 núcleos ---
-    savings = compute_campaign_savings(campaign)["per_cfg"]
-    meta = campaign.get("_meta")
-    t100_seq = sum(v["t_actual_s"] for v in savings.values()) / 3600.0
-    if meta and meta.get("jobs", 1) >= 4 and meta.get("wall_parallel_s"):
-        t100_par4 = meta["wall_parallel_s"] / 3600.0
-        par4_lbl = f"4 configs en paralelo\n({meta['jobs']} núcleos, medido)"
-    else:
-        t100_par4 = max(v["t_actual_s"] for v in savings.values()) / 3600.0
-        par4_lbl = "4 configs en paralelo\n(4 núcleos, estimado)"
-    t100_par8 = t100_seq / 8.0
-
-    t1000_cfgs = {
-        k: (v["t_ej_s"] + v["t_snap_gen_s"] + 1000.0 * v["t_flt_avg_s"]) / 3600.0
-        for k, v in savings.items()
-    }
-    t1000_seq = sum(t1000_cfgs.values())
-    t1000_par4 = max(t1000_cfgs.values())
-    t1000_par8 = t1000_seq / 8.0
-
-    modes = [
-        ("Secuencial\n(1 núcleo)", [t100_seq, t1000_seq], CARBON_GRAY60),
-        (par4_lbl, [t100_par4, t1000_par4], CARBON_BLUE),
-        ("Sharding ideal\n(8 núcleos)", [t100_par8, t1000_par8], CARBON_GREEN),
-    ]
-    gx = [0.0, 1.0]
-    bw = 0.24
-    for off, (m_lbl, vals, color) in zip([-bw, 0.0, bw], modes):
-        xb = [g + off for g in gx]
-        ax2.bar(xb, vals, width=bw * 0.92, color=color, edgecolor="white", label=m_lbl, zorder=3)
-        for x, v, v_seq in zip(xb, vals, [t100_seq, t1000_seq]):
-            sp = v_seq / v
-            lbl_v = f"{v:.2f} h" if sp < 1.05 else f"{v:.1f} h\n({sp:.1f}×)"
-            ax2.text(x, v + 1.5, lbl_v, ha="center", va="bottom",
-                     fontsize=8.3, fontweight="bold", family="monospace", color=CARBON_TEXT)
-
-    ax2.set_xticks(gx)
-    ax2.set_xticklabels(["Matriz 4×100\n(actual, K=8)", "Matriz 4×1,000\n(IC 95% ≤ 0.30%, K=8)"],
-                        fontsize=9.5, color=CARBON_TEXT)
-    ax2.set_ylim(0, 99.0)
-    ax2.set_ylabel("Tiempo total wall-clock de campaña (horas)", fontsize=10.2, color=CARBON_TEXT)
-    ax2.set_title("B. Escalado paralelo en host de 8 núcleos (K=8)",
-                  loc="left", fontsize=11, fontweight="bold", color=CARBON_TEXT)
-    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.19), ncol=2, frameon=False, fontsize=8.2)
-
-    fig.suptitle("Propuestas P4: Background Scrubber (arquitectura) y paralelismo XSim (simulación)",
-                 x=0.04, ha="left", fontsize=12.8, fontweight="bold", color=CARBON_TEXT, y=0.98)
-    fig.tight_layout(rect=[0, 0.10, 1, 0.93])
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.19), ncol=2, frameon=False, fontsize=9)
     fig.savefig(out_path, dpi=dpi, bbox_inches="tight")
     plt.close(fig)
 
+
+def plot_06_campaign_parallel(plt, campaign, out_path: Path, dpi: int):
+    """Tiempo de campaña medido y proyección para 1 000 ejecuciones por configuración."""
+    fig, ax = plt.subplots(figsize=(8.8, 4.7))
+    style_axes(ax)
+
+    savings = compute_campaign_savings(campaign)["per_cfg"]
+    meta = campaign.get("_meta") or {}
+    t100_seq = sum(config["t_actual_s"] for config in savings.values()) / 3600.0
+    parallel_measured = meta.get("jobs") == 4 and bool(meta.get("wall_parallel_s"))
+    if parallel_measured:
+        t100_seq = meta["sum_sequential_s"] / 3600.0
+        t100_par4 = meta["wall_parallel_s"] / 3600.0
+    else:
+        t100_par4 = max(config["t_actual_s"] for config in savings.values()) / 3600.0
+
+    t1000_cfgs = [
+        (config["t_ej_s"] + config["t_snap_gen_s"] + 1000 * config["t_flt_avg_s"]) / 3600.0
+        for config in savings.values()
+    ]
+    t1000_seq = sum(t1000_cfgs)
+    t1000_par4 = max(t1000_cfgs)
+    modes = [
+        ("Secuencial", (t100_seq, t1000_seq), CARBON_GRAY60),
+        ("4 configuraciones en paralelo", (t100_par4, t1000_par4), CARBON_BLUE),
+        ("8 procesos con reparto ideal", (t100_seq / 8, t1000_seq / 8), CARBON_GREEN),
+    ]
+    width = 0.24
+    for offset, (label, values, color) in zip((-width, 0, width), modes):
+        bars = ax.bar([offset, 1 + offset], values, width=width * 0.92,
+                      color=color, edgecolor="white", label=label, zorder=3)
+        ax.bar_label(bars, labels=[f"{value:.2f} h".replace(".", ",") for value in values],
+                     padding=4, fontsize=9, fontweight="bold", color=CARBON_TEXT)
+
+    parallel_label = "Paralelo medido con -j 4" if parallel_measured else "Paralelo estimado"
+    ax.set_xticks([0, 1], [
+        f"100 ejecuciones por configuración\nSecuencial: suma de duraciones\n{parallel_label}",
+        "1 000 ejecuciones por configuración\nTiempos proyectados",
+    ])
+    ax.set_ylim(0, t1000_seq * 1.17)
+    ax.set_ylabel("Tiempo total de campaña (horas)")
+    ax.set_title("Tiempo de campaña con ejecución en paralelo (K=8)",
+                 loc="left", fontsize=12, fontweight="bold", pad=12)
+    ax.legend(loc="upper left", frameon=False, fontsize=9)
+    ax.text(0.5, -0.25, "Los tiempos para 8 procesos suponen un reparto ideal de las ejecuciones.",
+            transform=ax.transAxes, ha="center", fontsize=9, color=CARBON_MUTED)
+    fig.savefig(out_path, dpi=dpi, bbox_inches="tight")
+    plt.close(fig)
 
 # ---------------------------------------------------------------------------
 # Verificación numérica en consola y punto de entrada CLI
@@ -969,7 +945,8 @@ def main():
         ("02_coremark_ablation_ci", lambda p: plot_02_coremark_ablation_ci(plt, campaign, p, args.dpi)),
         ("03_checkpoints_savings_amdahl", lambda p: plot_03_checkpoints_savings_amdahl(plt, campaign, val_data, p, args.dpi)),
         ("04_detect_latency_exposure", lambda p: plot_04_detect_latency_exposure(plt, campaign, p, args.dpi)),
-        ("05_p4_roadmap_leo_parallel", lambda p: plot_05_p4_roadmap_leo_parallel(plt, campaign, p, args.dpi)),
+        ("05_leo_sbu_dbu", lambda p: plot_05_leo_sbu_dbu(plt, campaign, p, args.dpi)),
+        ("06_campaign_parallel", lambda p: plot_06_campaign_parallel(plt, campaign, p, args.dpi)),
     ]
 
     for fmt in args.fmt:
